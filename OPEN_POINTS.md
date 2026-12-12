@@ -113,3 +113,16 @@ Any change must keep `score == sum(score_breakdown)` and the max values from `CO
 6. **Known limits.** Wrapped ids are 6 hex characters, so another fan's Wrapped (nickname, stats, video) can be
    found by guessing; emails and phone numbers are refused, so the exposure is low. There is no bad-word filter
    on nicknames, and the nickname is burned on a video that carries the festival name.
+
+## Railway memory and timing (Daniel)
+
+**Status:** open (written 2026-12-12). The container has 953 MB of memory; `GET /api/ai` shows `mem_mb`.
+
+1. **Song analysis is the biggest user.** One song upload alone peaks at about 837 MB on Railway, so two song
+   uploads at the same moment could restart the container (browser: "Nu pot contacta serverul", Railway: 502).
+   On stage, upload one song at a time, or use the demo track.
+2. **Video uploads are fixed.** A landscape 1080p upload used to restart the API (one ffmpeg pass with three
+   outputs on Railway's ffmpeg 7.1). Since f3b62e7 / 1575759 it is three linear passes with a center-crop proxy
+   and capped threads (`VIDEO_FF_THREADS`, default 2); the 40 s concert file uploads in about 17 s, peak 779 MB.
+3. **Slow on Railway.** 9 clips from an uploaded video take about 52 s; a full Wrapped render about 20 s.
+
