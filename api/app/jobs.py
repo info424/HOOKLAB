@@ -116,6 +116,19 @@ def _finish(jid, status, error=None):
         ACTIVE.pop(job["track_id"], None)
 
 
+def _video_pairs(track, d):
+    """v2: hook_id -> its video segment (+ "proxy" path). Index pairing: segments[i] (always ordered
+    v1, v2, v3) goes with track["hooks"][i] (h1, h2, h3). Empty without a video or if the proxy is gone."""
+    video = track.get("video") or {}
+    segs = video.get("segments") or []
+    proxy = d / str(video.get("video_url", "")).rsplit("/", 1)[-1] if video else None
+    if not segs or proxy is None or not proxy.is_file():
+        if video:
+            log.warning("track %s has a video but its proxy is missing: clips use b-roll", track["track_id"])
+        return {}
+    return {h["hook_id"]: {**s, "proxy": proxy} for h, s in zip(track["hooks"], segs)}
+
+
 def _run(jid, track, hook_ids):
     t0 = time.time()
     tid = track["track_id"]
@@ -132,14 +145,18 @@ def _run(jid, track, hook_ids):
         # v2: score all captions in one call while the renders run; one() waits for it after its render
         scored = SCORER.submit(score_texts, captions,
                                [{"caption": texts[k]["caption"], "hook": by_id[k[0]]} for k in keys])
+        pair = _video_pairs(track, d)
 
         def one(hook, style):
             from . import captions as cap_rules
             c = texts[(hook["hook_id"], style)]
-            path, n_cuts, length = variants.render(d, hook, track["beats"], style, c["caption"])
+            seg = pair.get(hook["hook_id"])  # v2: user's video segment paired with this hook, if any
+            rkw = {"footage": (str(seg["proxy"]), seg["start_sec"], seg["end_sec"])} if seg else {}
+            skw = {"video_score": seg["score"]} if seg else {}
+            path, n_cuts, length = variants.render(d, hook, track["beats"], style, c["caption"], **rkw)
             fracs, why, source = dict(zip(keys, scored.result()))[(hook["hook_id"], style)]
             analysis, cap_total = cap_rules.analysis(fracs, why, source, edited=False)
-            total, br, reason = scoring.score(hook, n_cuts, length, c["caption"], caption_points=cap_total)
+            total, br, reason = scoring.score(hook, n_cuts, length, c["caption"], caption_points=cap_total, **skw)
             v = {"variant_id": f"{hook['hook_id']}-{style}", "hook_id": hook["hook_id"], "style": style,
                  "video_url": f"/media/{tid}/{path.name}",
                  "thumb_url": f"/media/{tid}/{path.with_suffix('.jpg').name}",
@@ -150,6 +167,9 @@ def _run(jid, track, hook_ids):
                  "facts": {"n_cuts": int(n_cuts), "length": round(float(length), 2), "hook_offset": 0.0,
                            "hook_score": int(hook.get("score", 0) or 0),
                            "caption_fracs": fracs, "caption_source": source}}
+            if seg:
+                v["video_segment_id"] = seg["segment_id"]
+                v["facts"]["video_score"] = int(seg["score"])
             with LOCK:
                 job["variants"].append(store.with_urls(v))
                 job["done"] += 1

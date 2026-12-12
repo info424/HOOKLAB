@@ -7,7 +7,7 @@ from app import models, scoring, store
 def test_v1_demo_still_valid_without_v2_fields():
     t = store.load("demo", "track.json")
     r = store.load("demo", "results.json")
-    assert models.Track(**t).video is None
+    assert models.Track(**t).track_id == "demo"  # the demo now carries a v2 video (agent B); still validates
     res = models.Results(**r)
     assert res.model is None
     assert all(v.caption_analysis is None for v in res.variants)

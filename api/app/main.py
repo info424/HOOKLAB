@@ -1,6 +1,7 @@
 """HOOKLAB API. Routes are added step by step; see CONTRACT.md for the full surface."""
 import json
 import logging
+import math
 import os
 import re
 import shutil
@@ -20,7 +21,7 @@ from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
-from . import captions, hooks, jobs, model, rubric, scoring, store, variants
+from . import captions, hooks, jobs, model, rubric, scoring, store, variants, videos
 
 app = FastAPI(title="HOOKLAB")
 app.add_middleware(
@@ -181,7 +182,7 @@ def _ensure_wav(d):
     return wav.exists()
 
 
-def _rerender(d, hook, beats, style, caption):
+def _rerender(d, hook, beats, style, caption, footage=None):
     """Render into a temp folder, then swap the files in, so a failed render keeps the old clip intact.
     Returns (video_name, n_cuts, length) or None if the clip could not be re-rendered."""
     if not beats or not hook or not _ensure_wav(d):
@@ -190,7 +191,8 @@ def _rerender(d, hook, beats, style, caption):
     tmp.mkdir()
     try:
         (tmp / "track.wav").symlink_to(d / "track.wav")
-        path, n_cuts, length = variants.render(tmp, hook, beats, style, caption)
+        path, n_cuts, length = variants.render(tmp, hook, beats, style, caption,
+                                               **({"footage": footage} if footage else {}))
         os.replace(path, d / path.name)
         os.replace(path.with_suffix(".jpg"), d / path.with_suffix(".jpg").name)
         return path.name, int(n_cuts), float(length)
@@ -234,7 +236,12 @@ def _edit(tid, vid, caption):
             facts.setdefault("hook_offset", 0.0)
             if hook:
                 facts["hook_score"] = int(hook.get("score", 0) or 0)
-            done = _rerender(store.track_dir(tid), hook, track.get("beats"), x.get("style"), caption)
+            # v2 B: a clip made from the user's video is re-rendered from its paired segment (current bounds)
+            seg = jobs._video_pairs(track, store.track_dir(tid)).get(x.get("hook_id")) if x.get("video_segment_id") else None
+            footage = (str(seg["proxy"]), seg["start_sec"], seg["end_sec"]) if seg else None
+            if seg:
+                facts["video_score"] = int(seg["score"])
+            done = _rerender(store.track_dir(tid), hook, track.get("beats"), x.get("style"), caption, footage)
             if done:
                 name, n_cuts, length = done
                 facts.update({"n_cuts": n_cuts, "length": round(length, 2)})
@@ -245,7 +252,8 @@ def _edit(tid, vid, caption):
             if done or ("n_cuts" in facts and "length" in facts):
                 total, br, reason = scoring.score(  # default bands; an adapted model is applied below
                     hook or {"score": facts.get("hook_score", 0)}, facts["n_cuts"], facts["length"], caption,
-                    facts["hook_offset"], caption_points=cap_total, model=None)
+                    facts["hook_offset"], caption_points=cap_total, model=None,
+                    video_score=facts.get("video_score"))
             else:   # no facts and no render: keep the stored parts, swap only the caption part
                 br = dict(x["score_breakdown"], caption=cap_total)
                 total, reason = sum(br.values()), x.get("reason", "")
@@ -288,14 +296,118 @@ async def edit_caption(tid: str, vid: str, request: Request):
 
 
 # --- v2 block B: user video (agent B) ---
+MAX_VIDEO = 100 * 1024 * 1024
+VIDEO_EXT = {".mp4", ".mov", ".m4v"}
+VIDEO_TYPES = {"video/mp4", "video/quicktime", "video/x-m4v"}
+SEGMENT_IDS = ("v1", "v2", "v3")
+
+
+def _video_ingest(tid, src):
+    """Blocking (ffprobe + one ffmpeg pass). Runs in a worker thread. Always removes the raw upload."""
+    d = store.track_dir(tid)
+    try:
+        feats = videos.analyze_video(src, d)
+    except videos.BadVideo as e:
+        return err(400, "BAD_VIDEO", str(e))
+    except Exception:
+        return err(400, "BAD_VIDEO", "Nu pot procesa video-ul. Încearcă alt fișier mp4 sau mov.")
+    finally:
+        src.unlink(missing_ok=True)
+    track = store.load(tid, "track.json")
+    old = (track.get("video") or {}) if track else {}
+    track["video"] = videos.track_video(tid, feats)
+    store.save(tid, "track.json", track)
+    for key in ("video_url", "filmstrip_url"):  # drop the previous upload's files
+        name = str(old.get(key, "")).rsplit("/", 1)[-1]
+        if name and name not in (feats["proxy"], feats["filmstrip"]):
+            (d / name).unlink(missing_ok=True)
+    return store.with_urls(track)
+
+
 @app.post("/api/tracks/{tid}/video")
-async def upload_video(tid: str, file: UploadFile = File(...), rights: str = Form("")):
-    return _todo()
+async def upload_video(tid: str, file: UploadFile | None = File(None), rights: str = Form("")):
+    t = store.load(tid, "track.json") if TRACK_ID.match(tid) else None
+    if not t:
+        return err(404, "NOT_FOUND", "Track inexistent.")
+    if rights != "1":
+        return err(400, "BAD_VIDEO", "Confirmă că ai drepturile asupra acestui video.")
+    if file is None or not getattr(file, "filename", None):
+        return err(400, "BAD_VIDEO", "Lipsește fișierul video.")
+    ext = os.path.splitext(file.filename)[1].lower()
+    if ext not in VIDEO_EXT and (file.content_type or "").lower() not in VIDEO_TYPES:
+        return err(400, "BAD_VIDEO", "Format nepermis: trimite un fișier mp4 sau mov.")
+    if jobs.running(tid):
+        return err(409, "NOT_READY", "Variantele se generează acum. Încarcă video-ul după ce termină.")
+    src = store.track_dir(tid) / f".upload-video-{uuid.uuid4().hex[:6]}{ext if ext in VIDEO_EXT else '.mp4'}"
+    size = 0
+    try:
+        with open(src, "wb") as out:  # stream in 1 MB chunks, never the whole file in memory
+            while chunk := await file.read(1024 * 1024):
+                size += len(chunk)
+                if size > MAX_VIDEO:
+                    raise OverflowError
+                out.write(chunk)
+    except OverflowError:
+        src.unlink(missing_ok=True)
+        return err(413, "TOO_LARGE", "Video-ul are peste 100 MB.")
+    except Exception:
+        src.unlink(missing_ok=True)
+        raise
+    if size == 0:
+        src.unlink(missing_ok=True)
+        return err(400, "BAD_VIDEO", "Fișierul video e gol.")
+    return await run_in_threadpool(_video_ingest, tid, src)
+
+
+def _parse_segments(body, video):
+    """Validate {"segments": [{segment_id, start_sec, end_sec}, ...]}. Returns (items, error message)."""
+    if not isinstance(body, dict) or not isinstance(body.get("segments"), list):
+        return None, "Cerere invalidă: trimite {\"segments\": [...]}."
+    items = body["segments"]
+    if not 1 <= len(items) <= 3:
+        return None, "Trimite între 1 și 3 segmente."
+    dur = float(video["duration_sec"])
+    known = {s["segment_id"] for s in video["segments"]}
+    seen, out = set(), []
+    for it in items:
+        if not isinstance(it, dict):
+            return None, "Cerere invalidă: fiecare segment trebuie să fie un obiect."
+        sid, a, b = it.get("segment_id"), it.get("start_sec"), it.get("end_sec")
+        if sid not in known or sid in seen:
+            return None, f"Segment necunoscut sau repetat: {sid}."
+        if not all(isinstance(x, (int, float)) and not isinstance(x, bool) and math.isfinite(x) for x in (a, b)):
+            return None, "start_sec și end_sec trebuie să fie numere."
+        a, b = round(float(a), 2), round(float(b), 2)
+        if not videos.SEG_MIN - 0.01 <= b - a <= videos.SEG_MAX + 0.01:
+            return None, "Fiecare segment trebuie să aibă între 5 și 15 secunde."
+        if a < 0 or b > dur + 0.01:
+            return None, "Segmentul trebuie să fie în interiorul video-ului."
+        seen.add(sid)
+        out.append((sid, a, min(b, round(dur, 2))))
+    return out, None
 
 
 @app.put("/api/tracks/{tid}/video/segments")
 async def set_segments(tid: str, request: Request):
-    return _todo()
+    t = store.load(tid, "track.json") if TRACK_ID.match(tid) else None
+    if not t:
+        return err(404, "NOT_FOUND", "Track inexistent.")
+    feats = store.load(tid, "video.json")
+    if not t.get("video") or not feats:
+        return err(409, "NOT_READY", "Piesa nu are încă un video încărcat.")
+    raw = await request.body()
+    try:
+        body = json.loads(raw) if raw.strip() else None
+    except ValueError:
+        return err(400, "BAD_VIDEO", "Cerere invalidă: corpul nu e JSON valid.")
+    items, msg = _parse_segments(body, t["video"])
+    if msg:
+        return err(400, "BAD_VIDEO", msg)
+    by_id = {s["segment_id"]: s for s in t["video"]["segments"]}
+    for sid, a, b in items:  # edit in place: ids and the v1, v2, v3 order never change
+        by_id[sid].update(start_sec=a, end_sec=b, **videos.score_segment(feats, a, b))
+    store.save(tid, "track.json", t)
+    return store.with_urls(t)
 # --- end block B ---
 
 
