@@ -49,3 +49,24 @@ Ideas if we come back to it:
 - Use a stricter ideal range for length and cut density per style.
 
 Any change must keep `score == sum(score_breakdown)` and the max values from `CONTRACT.md`.
+
+## v2 known limits (Daniel · David · Andrei)
+
+**Status:** open (written 2026-12-12). Read before the rehearsals.
+
+1. **`/api/model` is global state on a public backend.** There is one active model for everyone. Anyone who
+   has the live site can upload a CSV or reset the model, including during the pitch. A new model only changes
+   scores when someone calls "rescore" (`POST /api/tracks/{id}/rescore`) explicitly; `DELETE /api/model`
+   restores the exact default. Before going on stage: `curl -X DELETE <API>/api/model`, then load the demo
+   track and check the scores are the default ones.
+2. **Railway's disk is wiped on redeploy.** Uploaded videos, edited captions and uploaded models are lost then.
+   Only the frozen demo data in `cache/demo` survives. Don't redeploy between rehearsal and stage.
+3. **`GEMINI_API_KEY` must be set in Railway.** Without it, captions come from templates and caption scores
+   use the rules fallback, shown as "scor euristic". After a deploy, edit one caption on the live site and check
+   that "scor euristic" is not shown.
+4. **Small data only shrinks.** With 3–30 videos the adapted model only moves part of the way from the
+   default toward the data (confidence `n / (n + 10)`). Fewer than 3 usable rows keeps the default. Don't
+   present it as "learned what goes viral".
+5. **Part maxima are fixed in this version.** Hook 30, length 25, cut density 25, caption 20 stay as in
+   `CONTRACT.md`. The model changes how points are earned inside each part, not the maxima. Learned part
+   weights are the scale-up step and need a contract change.

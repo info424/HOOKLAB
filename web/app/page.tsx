@@ -9,6 +9,7 @@ import VideoTimeline from "@/components/VideoTimeline";
 import VariantGrid from "@/components/VariantGrid";
 import WinnerPanel from "@/components/WinnerPanel";
 import DataUploadCard from "@/components/DataUploadCard";
+import FeedbackLoop from "@/components/FeedbackLoop"; // v2 F
 
 type Stage = "upload" | "hooks" | "variants";
 
@@ -26,6 +27,7 @@ export default function Home() {
   const pollId = useRef(0);                 // ignores poll responses that arrive after stopPoll
   const runId = useRef(0);                  // ignores responses that arrive after "New track"
   const wave = useRef<HookWaveformHandle>(null);
+  const [loopOpen, setLoopOpen] = useState(false); // v2 F
 
   const stopPoll = () => { pollId.current++; if (timer.current) clearTimeout(timer.current); timer.current = null; };
 
@@ -155,6 +157,17 @@ export default function Home() {
     return () => window.removeEventListener("keydown", h);
   }, []);
 
+  // v2 F: L opens the feedback-loop view (FeedbackLoop closes itself on Escape or L).
+  useEffect(() => {
+    const h = (e: KeyboardEvent) => {
+      if (e.metaKey || e.ctrlKey || e.altKey || (e.target as HTMLElement).closest("input, textarea")) return;
+      if (e.key === "l" || e.key === "L") setLoopOpen(true);
+    };
+    window.addEventListener("keydown", h);
+    return () => window.removeEventListener("keydown", h);
+  }, []);
+  // end v2 F
+
   return (
     <main className="mx-auto w-full max-w-[min(100%,120rem)] px-4 py-4 sm:px-8 sm:py-6">
       <header className="mb-6 flex items-center justify-between gap-4">
@@ -163,6 +176,11 @@ export default function Home() {
         </button>
         <div className="flex items-center gap-4">
           {api.MOCK && <span className="hidden sm:inline rounded-md border border-line px-2 py-1 text-base text-mute whitespace-nowrap">date mock</span>}
+          {/* v2 F */}
+          <button className="whitespace-nowrap rounded-xl bg-line px-4 py-2 text-lg hover:bg-[#3a3a3a]" onClick={() => setLoopOpen(true)}>
+            Cum învață <kbd>L</kbd>
+          </button>
+          {/* end v2 F */}
           {stage !== "upload" && (
             <button className="whitespace-nowrap rounded-xl bg-line px-4 py-2 text-lg hover:bg-[#3a3a3a]" onClick={reset}>
               Piesă nouă <kbd>N</kbd>
@@ -213,6 +231,7 @@ export default function Home() {
       {stage !== "upload" && track && (
         <DataUploadCard trackId={results?.track_id ?? null} model={model} onModel={setModel} onResults={applyResults} />
       )}
+      {loopOpen && <FeedbackLoop onClose={() => setLoopOpen(false)} /> /* v2 F */}
     </main>
   );
 }
