@@ -15,7 +15,7 @@ DATA.mkdir(exist_ok=True)
 CACHE = ROOT / "cache" / "demo"
 BASE = os.getenv("PUBLIC_BASE_URL", "http://localhost:8000").rstrip("/")
 
-INTERNAL_KEYS = ("beats", "notes", "facts", "model_params")  # v2: re-score inputs, rescore snapshot
+INTERNAL_KEYS = ("beats", "notes", "facts", "model_params", "audio_feats")  # v2: re-score inputs, rescore snapshot
 
 # v2: one lock for every writer of a track's results.json / track.json (caption edit, rescore, segments,
 # demo reset), so concurrent requests never interleave and lose each other's writes.
