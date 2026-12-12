@@ -24,7 +24,24 @@ type Mode = "move" | "start" | "end";
 type Props = { track: Track; onTrack: (t: Track) => void; compact: boolean };
 
 export default function VideoTimeline({ track, onTrack, compact }: Props) {
-  if (!track.video) return compact ? null : <VideoUpload trackId={track.track_id} onTrack={onTrack} />;
+  // Collapsed to one line by default on the hooks screen, so "Generează 9 variante" stays above the fold at
+  // 1280x720 and the rehearsed 6-click demo is unchanged. The user opens it when they want the video part.
+  const [open, setOpen] = useState(false);
+  if (!track.video && compact) return null;
+  if (!compact && !open) {
+    const v = track.video;
+    return (
+      <button type="button" onClick={() => setOpen(true)} aria-expanded={false}
+        className="mb-4 flex w-full items-center justify-between gap-4 rounded-xl bg-panel px-4 py-3 text-left text-lg hover:bg-white/10">
+        <span>
+          <span className="font-semibold">{v ? "Video-ul tău · 3 momente alese" : "Adaugă video-ul tău (opțional)"}</span>
+          {v && <span className="ml-3 text-mute">{v.segments.map((s) => `${s.segment_id} ${s.score}`).join(" · ")}</span>}
+        </span>
+        <span className="shrink-0 text-mute">Deschide ▾</span>
+      </button>
+    );
+  }
+  if (!track.video) return <VideoUpload trackId={track.track_id} onTrack={onTrack} />;
   return <Timeline trackId={track.track_id} video={track.video} compact={compact} />;
 }
 
