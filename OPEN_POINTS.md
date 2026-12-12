@@ -94,7 +94,7 @@ Any change must keep `score == sum(score_breakdown)` and the max values from `CO
 
 ## Beach Please Wrapped (Daniel · David · Andrei)
 
-**Status:** built on `feature/wrapped`, not deployed yet (written 2026-12-12).
+**Status:** live on main (447e99b), deployed with `WRAPPED_LLM=0` on Railway (2026-12-12).
 
 1. **Names used with permission.** The team has the OK to use the "Beach, Please!" name and "5GANG" in Wrapped
    (user confirmation, 2026-12-12). The lineup times, stages and the other acts are test data ("date de test").
@@ -107,6 +107,9 @@ Any change must keep `score == sum(score_breakdown)` and the max values from `CO
    - `WRAPPED_MAX_RENDERS` (default 2): renders at once; above it, fans get the pre-rendered persona video.
    - `WRAPPED_KEEP` (default 150): only the newest fan Wrapped are kept on disk (~3 MB each).
 4. **Stage shortcut.** Nickname `andrei` returns the cached demo Wrapped instantly.
-5. **Known limits.** Wrapped ids are 6 hex characters, so another fan's Wrapped (nickname, stats, video) can be
+5. **Speed on Railway.** A full Wrapped render takes about 20 s on Railway (about 1–3 s on the laptop). With
+   `WRAPPED_MAX_RENDERS=2`, an audience burst mostly gets the instant persona videos, and each full render
+   competes with HOOKLAB's own encodes. On stage, use the `andrei` shortcut for click 7.
+6. **Known limits.** Wrapped ids are 6 hex characters, so another fan's Wrapped (nickname, stats, video) can be
    found by guessing; emails and phone numbers are refused, so the exposure is low. There is no bad-word filter
    on nicknames, and the nickname is burned on a video that carries the festival name.
