@@ -5,6 +5,7 @@ import type { Track, Job, Results, ModelInfo } from "@/lib/types";
 import * as api from "@/lib/api";
 import UploadPanel from "@/components/UploadPanel";
 import HookWaveform, { type HookWaveformHandle } from "@/components/HookWaveform";
+import VideoTimeline from "@/components/VideoTimeline";
 import VariantGrid from "@/components/VariantGrid";
 import WinnerPanel from "@/components/WinnerPanel";
 import DataUploadCard from "@/components/DataUploadCard";
@@ -195,6 +196,10 @@ export default function Home() {
       )}
 
       {stage === "upload" && <UploadPanel busy={busy} onUpload={onUpload} onDemo={onDemo} />}
+      {/* v2 E: video timeline */}
+      {stage !== "upload" && track && (
+        <VideoTimeline track={track} onTrack={setTrack} compact={stage === "variants"} />
+      )}
       {stage !== "upload" && track && (
         <HookWaveform ref={wave} track={track} onGenerate={onGenerate} busy={busy} compact={stage === "variants"} />
       )}
