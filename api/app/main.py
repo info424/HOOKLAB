@@ -1,14 +1,21 @@
 """HOOKLAB API. Routes are added step by step; see CONTRACT.md for the full surface."""
 import os
+import re
+import shutil
+import subprocess
+import uuid
 
-from fastapi import FastAPI
+import soundfile as sf
+
+from fastapi import FastAPI, File, Form, UploadFile
+from fastapi.concurrency import run_in_threadpool
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
-from . import store
+from . import hooks, store
 
 app = FastAPI(title="HOOKLAB")
 app.add_middleware(
@@ -47,3 +54,50 @@ async def unhandled_error(_, exc: Exception):
 @app.get("/api/health")
 def health():
     return {"status": "ok"}
+
+
+MAX_UPLOAD = 20 * 1024 * 1024
+AUDIO_EXT = {".mp3", ".wav", ".m4a", ".aac", ".flac", ".ogg"}
+TRACK_ID = re.compile(r"^(demo|t_[0-9a-f]{6})$")
+
+
+def _ingest(raw: bytes, filename: str, title: str, notes: str):
+    """Blocking work (ffmpeg + librosa). Runs in a worker thread so polls stay responsive."""
+    tid = "t_" + uuid.uuid4().hex[:6]
+    d = store.track_dir(tid)
+    ext = os.path.splitext(filename)[1].lower()
+    src = d / ("upload" + (ext if ext in AUDIO_EXT else ".bin"))
+    src.write_bytes(raw)
+    try:
+        subprocess.run(["ffmpeg", "-y", "-i", str(src), "-ac", "1", "-ar", "22050", str(d / "track.wav")],
+                       check=True, capture_output=True)
+        subprocess.run(["ffmpeg", "-y", "-i", str(src), "-b:a", "192k", str(d / "audio.mp3")],
+                       check=True, capture_output=True)
+    except subprocess.CalledProcessError:
+        shutil.rmtree(d, ignore_errors=True)
+        return err(400, "BAD_AUDIO", "Nu pot citi fișierul audio.")
+    if sf.info(str(d / "track.wav")).duration < hooks.MIN_DURATION:
+        shutil.rmtree(d, ignore_errors=True)
+        return err(400, "BAD_AUDIO", "Piesa e prea scurtă: are nevoie de cel puțin 20 de secunde.")
+    track = hooks.analyze(d / "track.wav", tid, title or filename or "Piesă fără titlu", notes)
+    store.save(tid, "track.json", track)
+    return store.with_urls(track)
+
+
+@app.post("/api/tracks")
+async def create_track(file: UploadFile = File(...), title: str = Form(""), notes: str = Form("")):
+    if os.getenv("DEMO_MODE") == "cache":  # stage safety net
+        t = store.track_json("demo")
+        return t if t else err(404, "NOT_FOUND", "Piesa demo nu e în cache.")
+    raw = await file.read()
+    if len(raw) > MAX_UPLOAD:
+        return err(413, "TOO_LARGE", "Fișierul are peste 20 MB.")
+    if not raw:
+        return err(400, "BAD_AUDIO", "Fișierul e gol.")
+    return await run_in_threadpool(_ingest, raw, file.filename or "", title, notes)
+
+
+@app.get("/api/tracks/{tid}")
+def get_track(tid: str):
+    t = store.load(tid, "track.json") if TRACK_ID.match(tid) else None
+    return store.with_urls(t) if t else err(404, "NOT_FOUND", "Track inexistent.")
