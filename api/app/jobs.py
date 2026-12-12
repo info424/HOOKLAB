@@ -16,6 +16,7 @@ Deviations from the handoff (bug fixes / gaps):
 """
 import copy
 import logging
+import shutil
 import threading
 import time
 import uuid
@@ -203,3 +204,88 @@ def _run(jid, track, hook_ids):
     except Exception as e:
         log.exception("job %s failed", jid)
         _finish(jid, "failed", f"PIPELINE_FAILED: {e}")
+
+
+# --- Beach Please Wrapped --------------------------------------------------------------------------
+# One render per Wrapped in its own thread. Above MAX_WRAPPED renders at once, new requests get the
+# persona's pre-rendered video (build fast=True, fallback texts: no LLM wait), returned already done.
+MAX_WRAPPED = 3
+WRAPPED_ACTIVE: dict[str, str] = {}  # wrapped_id -> job_id while rendering
+
+
+def wrapped_running(wid):
+    with LOCK:
+        return wid in WRAPPED_ACTIVE
+
+
+def _new_wid():
+    while True:
+        wid = "w_" + uuid.uuid4().hex[:6]
+        if wid not in WRAPPED_ACTIVE and not (store.DATA / wid).exists():
+            return wid
+
+
+def _wrapped_job(jid, req, wid, status="queued", progress=0.0, done=0):
+    return {"job_id": jid, "track_id": req.get("track_id") or "demo", "status": status, "progress": progress,
+            "done": done, "total": 1, "variants": [], "error": None, "wrapped_id": wid}
+
+
+def _ensure_demo_wrapped():
+    dst = store.DATA / "demo"
+    if not (dst / "wrapped.json").is_file():
+        dst.mkdir(parents=True, exist_ok=True)
+        for name in ("wrapped.json", "wrapped.mp4", "wrapped.jpg"):
+            if (store.CACHE / name).is_file():
+                shutil.copy(store.CACHE / name, dst / name)
+
+
+def start_wrapped(req):
+    """req: validated dict from wrapped.validate. Returns a Job snapshot with wrapped_id."""
+    from . import wrapped
+    if req["nickname"].strip().lower() == "andrei":   # stage shortcut: the frozen demo Wrapped
+        _ensure_demo_wrapped()
+        with LOCK:
+            jid = _new_id()
+            JOBS[jid] = _wrapped_job(jid, req, "demo", "done", 1.0, 1)
+            return copy.deepcopy(JOBS[jid])
+    with LOCK:
+        jid, wid = _new_id(), _new_wid()
+        busy = len(WRAPPED_ACTIVE) >= MAX_WRAPPED
+        JOBS[jid] = _wrapped_job(jid, req, wid)
+        if not busy:
+            WRAPPED_ACTIVE[wid] = jid
+            snapshot = copy.deepcopy(JOBS[jid])
+    if busy:   # load protection: instant, persona video
+        try:
+            wrapped.build(wid, req, fast=True, force_fallback=True)
+            _wrapped_finish(jid, wid, "done")
+        except Exception:
+            log.exception("wrapped fast build failed in job %s", jid)
+            _wrapped_finish(jid, wid, "failed", "Nu am putut genera Wrapped-ul. Încearcă din nou.")
+        return get(jid)
+    threading.Thread(target=_run_wrapped, args=(jid, wid, req), daemon=True).start()
+    return snapshot
+
+
+def _wrapped_finish(jid, wid, status, error=None):
+    with LOCK:
+        job = JOBS[jid]
+        job["status"], job["error"] = status, error
+        if status == "done":
+            job["done"], job["progress"] = 1, 1.0
+        WRAPPED_ACTIVE.pop(wid, None)
+
+
+def _run_wrapped(jid, wid, req):
+    from . import wrapped
+    with LOCK:
+        JOBS[jid]["status"], JOBS[jid]["progress"] = "running", 0.1
+    try:
+        def progress(x):
+            with LOCK:
+                JOBS[jid]["progress"] = x
+        wrapped.build(wid, req, progress=progress)
+        _wrapped_finish(jid, wid, "done")
+    except Exception:   # never log the request body (nickname)
+        log.exception("wrapped job %s failed", jid)
+        _wrapped_finish(jid, wid, "failed", "Nu am putut genera Wrapped-ul. Încearcă din nou.")

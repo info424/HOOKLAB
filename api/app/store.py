@@ -56,3 +56,12 @@ def install_demo():
     """Copy the committed cache/demo into data/demo at startup."""
     if CACHE.exists() and any(CACHE.iterdir()):
         shutil.copytree(CACHE, DATA / "demo", dirs_exist_ok=True)
+
+
+PERSONA_CACHE = ROOT / "cache" / "wrapped_personas"
+
+
+def install_wrapped_personas():
+    """Wrapped: copy the pre-rendered persona videos into data/wrapped_personas (served under /media)."""
+    if PERSONA_CACHE.exists() and any(PERSONA_CACHE.iterdir()):
+        shutil.copytree(PERSONA_CACHE, DATA / "wrapped_personas", dirs_exist_ok=True)

@@ -11,6 +11,8 @@ Deviations from the handoff:
   score_default are dropped so the frozen demo starts on the default model.
 - v2: a track with a user video also needs its proxy, filmstrip and video.json (the per-second features
   that segment re-scoring slices); they are checked and copied too.
+- Wrapped: cache/demo/wrapped.{json,mp4,jpg} (the frozen demo Wrapped, made by scripts/make_wrapped_cache.py)
+  are kept across a re-freeze.
 """
 import json
 import re
@@ -22,6 +24,7 @@ from . import store
 
 KEEP = {".mp4", ".jpg"}
 LIMIT_MB = 50
+WRAPPED_FILES = ("wrapped.json", "wrapped.mp4", "wrapped.jpg")  # demo Wrapped: preserved, never frozen over
 
 
 def _rewrite(o, tid):
@@ -63,10 +66,13 @@ def freeze(tid, data: Path | None = None, dst: Path | None = None):
     if missing:
         raise SystemExit(f"Missing media in {src}: {', '.join(missing)}")
 
+    keep = {n: (dst / n).read_bytes() for n in WRAPPED_FILES if (dst / n).is_file()}
     shutil.rmtree(dst, ignore_errors=True)
     dst.mkdir(parents=True)
+    for n, raw in keep.items():
+        (dst / n).write_bytes(raw)
     for f in src.iterdir():
-        if f.name.startswith("."):  # unfinished temp files
+        if f.name.startswith(".") or f.name in WRAPPED_FILES:  # temp files; the demo Wrapped is kept as is
             continue
         if f.name == "audio.mp3" or f.suffix in KEEP or (video and f.name == "video.json"):
             shutil.copy(f, dst / f.name)
