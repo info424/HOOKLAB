@@ -97,33 +97,59 @@ def _esc(path):
     return "'" + str(path).replace("\\", "/").replace("'", r"'\''") + "'"
 
 
-def render(track_dir, hook, beats, style, caption, seed=0):
+def _footage_starts(rnd, fs, fe, pts):
+    """Footage rule (v2): with the user's video, the clip is as long as the chosen video segment
+    [fs, fe] and the style's beat-grid cut points jump between sub-windows of that segment instead of
+    between b-roll clips. The segment is split into as many equal sub-windows as the clip has cut parts;
+    part 0 plays the segment's opening (that is what the segment's opening score measured), the other
+    parts take the remaining sub-windows in a seeded shuffled order, each starting at its sub-window's
+    start (moved back if needed so the part never runs past fe)."""
+    k = len(pts) - 1
+    sub = (fe - fs) / k
+    order = list(range(1, k))
+    rnd.shuffle(order)
+    out = []
+    for n, w in enumerate([0] + order):
+        seg = pts[n + 1] - pts[n]
+        out.append(max(fs, min(fs + w * sub, fe - seg)))
+    return out
+
+
+def render(track_dir, hook, beats, style, caption, seed=0, footage=None):
+    """footage: optional (proxy_path, start_sec, end_sec) of the user's video segment, see _footage_starts.
+    Without it the clip uses team b-roll exactly as before."""
     broll = list(BROLL)
-    if not broll:
+    if not broll and not footage:
         raise RuntimeError("No b-roll clips: put the team's vertical .mp4 clips in api/assets/broll/")
     cfg = STYLES[style]
+    want = cfg["length"] if not footage else float(footage[2]) - float(footage[1])
     wav = Path(track_dir) / "track.wav"
     available = probe_duration(wav) - hook["start_sec"]
-    length = round(min(cfg["length"], available) * FPS) / FPS if available > 0 else cfg["length"]
+    length = round(min(want, available) * FPS) / FPS if available > 0 else want
     if length < 1.0:
         raise RuntimeError(f"Hook {hook['hook_id']} starts too close to the end of the track")
     pts = cut_points(beats, hook["start_sec"], length, cfg["every"])
     rnd = random.Random(f"{hook['hook_id']}-{style}-{seed}")
     out = Path(track_dir) / f"{hook['hook_id']}-{style}.mp4"
+    starts = _footage_starts(rnd, float(footage[1]), float(footage[1]) + length, pts) if footage else None
     with tempfile.TemporaryDirectory() as tmp:
         parts = []
         for n, (a, b) in enumerate(zip(pts, pts[1:])):
-            clip = rnd.choice(broll)
+            clip = rnd.choice(broll) if not footage else footage[0]
             frames = round(b * FPS) - round(a * FPS)
             seg = frames / FPS
             dur = probe_duration(clip)
-            if dur >= seg + 0.2:
+            if footage:                                      # user's video: its sub-window (proxy is CFR 30)
+                pre = ["-ss", f"{starts[n]:.3f}"]
+            elif dur >= seg + 0.2:
                 pre = ["-ss", f"{rnd.uniform(0, min(3.0, dur - seg - 0.1)):.2f}"]
             else:                                            # clip shorter than the segment: loop it
                 pre = ["-stream_loop", "-1"]
             p = f"{tmp}/c{n}.mp4"
             ff(*pre, "-i", str(clip), "-an",
-               "-vf", f"scale=720:1280:force_original_aspect_ratio=increase,crop=720:1280,setsar=1,fps={FPS}",
+               "-vf", f"scale=720:1280:force_original_aspect_ratio=increase,crop=720:1280,setsar=1,fps={FPS}"
+                      # footage near the video's end: hold the last frame rather than come out short
+                      + (",tpad=stop_mode=clone:stop_duration=2" if footage else ""),
                "-frames:v", str(frames), "-pix_fmt", "yuv420p",
                # throwaway intermediate, re-encoded below: cheapest preset, high quality so nothing is lost
                "-c:v", "libx264", "-preset", "ultrafast", "-crf", "18", p)
