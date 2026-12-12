@@ -105,3 +105,27 @@ def test_bad_segment_types_are_400(tmp_data, seg):
 def test_media_serves_only_media_files(name, status):
     """Fix 11 (real data/demo, installed at startup)."""
     assert client.get(f"/media/demo/{name}").status_code == status
+
+
+def test_freeze_strips_query_and_model(tmp_path):
+    """Carry-over: freeze copes with ?v= URLs from a caption edit and drops rescore state."""
+    from app import freeze
+    data, dst = tmp_path / "data", tmp_path / "cache"
+    src = data / "t_0a0b0c"
+    shutil.copytree(REAL_CACHE, src)
+    import json
+    r = json.loads((src / "results.json").read_text(encoding="utf-8"))
+    r["model"] = {"kind": "adapted"}
+    r["model_params"] = {}
+    for v in r["variants"]:
+        for k in ("video_url", "thumb_url"):
+            v[k] = v[k].replace("/media/demo/", "/media/t_0a0b0c/") + "?v=123"
+        v["score_default"] = 1
+    (src / "results.json").write_text(json.dumps(r), encoding="utf-8")
+    t = json.loads((src / "track.json").read_text(encoding="utf-8"))
+    t["track_id"] = "t_0a0b0c"
+    (src / "track.json").write_text(json.dumps(t).replace("/media/demo/", "/media/t_0a0b0c/"), encoding="utf-8")
+    freeze.freeze("t_0a0b0c", data=data, dst=dst)
+    out = json.loads((dst / "results.json").read_text(encoding="utf-8"))
+    assert "model" not in out and "model_params" not in out
+    assert all("?" not in v["video_url"] and "score_default" not in v for v in out["variants"])
