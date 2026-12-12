@@ -6,7 +6,7 @@ export type Hook = {
   start_sec: number;    // seconds, 2 decimals
   end_sec: number;      // end_sec - start_sec between 8 and 15
   score: number;        // integer 0–100
-  label: string;        // "Refren" | "Drop" | "Vers puternic" (EN requested from Daniel)
+  label: string;        // "Refren" | "Drop" | "Vers puternic"
   reason: string;       // one sentence
 };
 
