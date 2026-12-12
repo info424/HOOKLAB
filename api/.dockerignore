@@ -1,0 +1,28 @@
+# Keep the image small and free of secrets. cache/demo and assets/ (except assets/dev) ARE included.
+
+# runtime output and local envs
+data/
+.venv/
+venv/
+__pycache__/
+**/__pycache__/
+*.pyc
+.pytest_cache/
+
+# secrets: set them as Railway variables instead
+.env
+.env.*
+
+# dev-only: tests, licensed test songs (never shipped), tooling, docs
+tests/
+assets/dev/
+requirements-dev.txt
+scripts/
+DEPLOY.md
+Dockerfile
+.dockerignore
+
+# os / editors
+.DS_Store
+.git
+.gitignore
