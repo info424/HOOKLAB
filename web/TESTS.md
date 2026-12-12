@@ -3,8 +3,15 @@
 Every automated test that covers the website (`web/`) and the API it calls: how to run them, what the
 last run found, and what is still not covered.
 
-**Last full run:** 12 Dec 2026 on commit `cbe57e6` (`main`). **127 cases: 113 pass, 9 fail, 5 blocked.**
-Backend unit tests (`api/tests`): 87 tests, 81 pass, 5 fail, 1 skipped.
+**141 cases: 127 pass, 9 fail, 5 blocked.** Two runs make up that total:
+
+- **Static and mock data** (62 cases, including the 14 new animation cases): 12 Dec 2026 on commit
+  `8cf61ff` (`frontend`) plus the animation work that was not committed yet (`lib/motion.ts`, `fx-*`
+  classes). 58 pass, 4 fail. The same 4 failed before the animation work.
+- **Real backend and API** (79 cases): **not rerun this time.** Results are from the last full run, on
+  commit `cbe57e6` (`main`): 69 pass, 5 fail, 5 blocked.
+
+Backend unit tests (`api/tests`): 87 tests, 81 pass, 5 fail, 1 skipped (last full run).
 
 > The browser test runner is not in the repo yet. It lives in a temporary folder on David's Mac,
 > `/private/tmp/claude-501/s/883840674172/scratchpad/tests/`, which a reboot can delete. See [Gaps](#gaps).
@@ -15,8 +22,9 @@ Backend unit tests (`api/tests`): 87 tests, 81 pass, 5 fail, 1 skipped.
 | --- | --- | --- | --- |
 | Static | Type check, lint, and two production builds (mock data and real API) | 4 | 4 pass |
 | Browser, mock data | Drives a production build with `NEXT_PUBLIC_USE_MOCK=1` in headless Chrome | 44 | 40 pass, 4 fail |
-| Browser, real backend | Drives a production build against a local backend; some responses are faked in the browser to force errors | 62 | 56 pass, 5 fail, 1 blocked |
-| API end-to-end | HTTP checks on the endpoints the site calls, the media files, CORS and upload limits | 17 | 13 pass, 4 blocked |
+| Animations, mock data | Records every frame of the demo's screen changes: which properties animate, how long, frame gaps, layout shifts, input during animations, reduced motion | 14 | 14 pass |
+| Browser, real backend | Drives a production build against a local backend; some responses are faked in the browser to force errors | 62 | 56 pass, 5 fail, 1 blocked (not rerun with the animations) |
+| API end-to-end | HTTP checks on the endpoints the site calls, the media files, CORS and upload limits | 17 | 13 pass, 4 blocked (not rerun with the animations) |
 | Backend unit and integration (Daniel) | `pytest` in `api/tests`, no network, no LLM keys | 87 | 81 pass, 5 fail, 1 skipped |
 
 There are no unit tests inside `web/`, so almost all frontend coverage comes from the browser cases.
@@ -33,7 +41,7 @@ From the last run. The 9 failing cases come down to 6 problems; 5 cases are bloc
 | VG-06, VG-08 | Hook audio and a clip play at the same time | A clip pauses only other videos ([components/VariantCard.tsx:15](components/VariantCard.tsx#L15)); a hook doesn't pause videos ([components/HookWaveform.tsx:59](components/HookWaveform.tsx#L59)) | David: fix |
 | WV-08 | Uncaught `NotSupportedError` when a hook is clicked and the audio file is missing | `r.play(true)` has no `.catch` ([components/HookWaveform.tsx:65](components/HookWaveform.tsx#L65)) | David: fix |
 | TX-PH, TX-KBD | 28 texts are 16 px on a phone; shortcut hints are 15.2 px on a laptop | The root size bottoms out at 16 px ([app/globals.css:16](app/globals.css#L16)); `kbd` is `0.75em` ([app/globals.css:33](app/globals.css#L33)) | David: fix |
-| PF-01 | With mock data, demo to winner takes 5.6 s (limit 5 s). The real backend takes 0.4 s | The mock job reveals 2 variants per 1 s poll ([lib/mock.ts](lib/mock.ts)) | David: fix if Vercel runs on mock data |
+| PF-01 | With mock data, demo to winner takes 5.6 s (limit 5 s), unchanged by the animations. The real backend takes 0.4 s | The mock job reveals 2 variants per 1 s poll ([lib/mock.ts](lib/mock.ts)) | David: fix if Vercel runs on mock data |
 | DL-04, DL-05 | No QR code in the winner panel | Not built: the QR waits for Andrei's approval | Andrei decides |
 | API-00, API-13, API-14, API-16, E2E-02 (blocked) | Rendering fails on David's Mac | Homebrew's plain `ffmpeg` has no `drawtext` filter | `brew install ffmpeg-full`, then run again |
 
@@ -57,6 +65,8 @@ bash $R/run.sh                     # all areas
 bash $R/run.sh static mock         # no backend needed
 bash $R/run.sh api real            # API checks and real-backend UI cases
 ONLY=KB,UP-0 bash $R/run.sh mock   # only UI cases whose id starts with KB or UP-0
+ONLY=ANIM bash $R/run.sh mock      # only the animation cases (about 2 minutes)
+OUT=/some/dir node $R/anim_record.mjs http://localhost:<port> 3   # frames, clips and timings of the 5 screen changes
 ```
 
 You need:
@@ -74,9 +84,11 @@ processes it started.
 
 Results land in `$R/out/`:
 
-- `summary.txt`: one line per case (PASS, FAIL, BLOCK, SKIP), then the totals.
+- `summary.txt`: one line per case (PASS, FAIL, WARN, BLOCK, SKIP), then the totals. WARN means the case
+  ran but headless Chrome could not measure it reliably (only the frame-timing case can give it); check by eye.
 - `screenshots/`: each screen at three sizes, plus `FAIL-<id>.png` for each failure.
-- `logs/`: builds, servers, pytest and the smoke script; `small-text.json` lists every text under 18 px.
+- `logs/`: builds, servers, pytest and the smoke script; `small-text.json` lists every text under 18 px;
+  `anim-recording.json` holds every animation, frame gap and layout shift the animation cases recorded.
 
 Many cases match exact Romanian UI strings. When you change UI text, update the matching case in the runner.
 
@@ -100,6 +112,7 @@ ORIGIN=https://<vercel-domain> bash scripts/smoke.sh https://<railway-url>   # t
 | Text size | Nothing under 18 px on any screen, shortcut hints included | Fails on phones and for hints |
 | Demo speed | "Folosește piesa demo" to winner in under 5 s | Real backend 0.4 s; mock data 5.6 s |
 | No internet | The demo calls only the backend | Pass |
+| Animations | Only transform, opacity or clip-path animate; no animation over 1 s; input works during every animation; reduced motion shows every state at once; demo to settled winner no slower than before (6.2 s budget) | Pass (14 of 14), mock data only |
 | Release gate | 0 FAIL before Check 2, except the QR while it waits for Andrei | 7 cases to fix |
 
 ### The six demo clicks
@@ -344,6 +357,47 @@ Projector (PJ) 1920×1080, laptop (LT) 1280×800, phone (PH) 390×844.
 | URL-01 | real | Build with `NEXT_PUBLIC_API_URL` ending in `///`; full demo | Every request is `<base>/api/...` | PASS |
 | URL-02 | real | Build with `NEXT_PUBLIC_API_URL` empty; click demo | Requests go to `http://localhost:8000/api/tracks/demo` | PASS |
 
+### Animations (14)
+
+`ui_anim.mjs` records every frame in headless Chrome at 1280×800: each animation from
+`document.getAnimations()` (the properties in its keyframes, duration, delay, target), inline styles that
+JavaScript changes frame after frame, count-ups, layout shifts, input events, scroll and
+`requestAnimationFrame` gaps. It covers the five screen changes of the demo: **load** (open the app),
+**demo** (click "Folosește piesa demo"), **hook** (click Hook 1), **gen** (Generate, progress, cards,
+results, winner reveal and scroll) and **reset** (press N). "Settled" means the final screen is there,
+no animation is running and nothing has moved for 400 ms (600 ms after Generate).
+
+| ID | Mode | Steps | Expected | Result |
+| --- | --- | --- | --- | --- |
+| ANIM-01 | mock | Reduced motion (`prefers-reduced-motion: reduce`), the five screen changes | Each screen in its final form at once: nothing animates over 50 ms (color-only up to 200 ms), no animated scroll; only the upload spinner and the placeholders keep moving | PASS (failed before: the progress bar's `width` and the winner's smooth scroll still moved) |
+| ANIM-02 | mock | The five screen changes, recorded twice | Only transform, translate, scale, rotate, opacity or clip-path animate; color transitions are listed, not failed; any layout property fails | PASS: transform, opacity, clip-path; colors on the hook cards (failed before: the progress bar animated `width`) |
+| ANIM-03 | mock | On each settled screen and mid-job: endless animations; the page's own animation-frame calls | None on a settled screen; mid-job only the placeholders; no animation loop when idle | PASS |
+| ANIM-04 | mock | Duration and delay of every animation; time to settle | No animation or delay over 1 s, delay plus duration at most 1.5 s; each screen settles within 1.5 s of changing | PASS: longest 600 ms, longest delay 470 ms |
+| ANIM-05 | mock | Press 1 100 ms after the hook cards appear, while they are still animating in | Hook 1 plays from 62.4 s; card 1 shows Stop | PASS: sound after 10 ms |
+| ANIM-06 | mock | Press G 100 ms after the hook cards appear | Progress within 1.5 s, then results | PASS: progress after 6 ms |
+| ANIM-07 | mock | Press N 100 ms after the winner appears (reveal running); click demo while the upload screen animates in | Upload screen within 1 s; demo button not covered and works; old results never come back | PASS: upload after 14 ms |
+| ANIM-08 | mock | Frame gaps during each screen change, two runs | No gap over 100 ms and fewer than 3 over 50 ms while something animates | PASS: no frame over 16.8 ms |
+| ANIM-09 | mock | Layout shifts per screen change | Reported for each; fails only for a shift right after the user's input (over 0.01, or spread over 3+ frames) | PASS. After input at most 0.0022. Results landing: 0.249 (0.537 before) |
+| ANIM-10 | mock | Generate, wait until settled, read the winner; scroll to the bottom | Score 88; bars filled 27/30, 22/25, 22/25, 17/20 of their track (within 2%); cards in score order with the badge on the first; nothing left faded or out of place | PASS |
+| ANIM-11 | mock | Click demo, then Generate as soon as it shows; time to the settled winner | At most 6.2 s (5.9 s before the animations) | PASS: 6.01 s |
+| ANIM-12 | mock | Click Generate and watch the ~150 ms exit of the reasons and the button | During it the "Pornesc…" button is `inert` and `aria-hidden`, the reasons are `aria-hidden`; focus leaves the inert button within 1 frame; Hook 1 still clickable; afterwards the button is gone and the variants are fully visible | PASS: 152 ms |
+| ANIM-13 | mock | The same with reduced motion | No exit; the variants show within 100 ms | PASS: 13 ms |
+| ANIM-14 | mock | At 1920×1080, as results land, press on a card that is still gliding to its new place (at 1280×800 and on phones no card is on screen during the glide) | The card under the pointer plays, with sound | PASS |
+
+**Before and after the animation work.** Median of 3 runs on production builds with mock data, 1280×800.
+"Before" is the committed UI at `f2c7e3f`. Frames, short clips and contact sheets of both runs are in
+`/private/tmp/claude-501/s/883840674172/scratchpad/anim/before/` and `.../anim/after/`.
+
+| Screen change | Input to settled, before → after | What moves now | Layout shift after input | Layout shift without input |
+| --- | --- | --- | --- | --- |
+| Load | 385 → 254 ms | The upload panel rises 0.4rem and fades in over 220 ms (was 350 ms) | – | 0 → 0 |
+| Demo → hooks | 764 → 1084 ms (screen ready at 440 ms both) | Title and reasons fade, the waveform wipes in left to right (600 ms), the hook cards drop in one after another, then the Generate button fades in. Every button works from the first frame | 0.0022 → 0.0022 | 0 → 0 |
+| Hook 1 | 162 → 329 ms | The card gives a short press (320 ms) and the other waveform regions dim | 0 → 0.0002 | 0 → 0 |
+| Generate → winner | 5396 → 5498 ms (winner on screen at 5.02 s both) | A 150 ms exit of the reasons and button; the progress bar reveals with clip-path (was a `width` transition); each card takes its own placeholder's place; on results the cards glide into score order; the winner's clip rises out of its card, the score lands, the bars fill and the numbers rise | 0 → 0.0001 | 0.537 → 0.249 |
+| N → upload | 359 → 221 ms | Same as Load | 0.0022 → 0.0022 | 0 → 0 |
+
+No frame took longer than 16.8 ms in either version. Demo to winner (PF-01, screen ready) stays at 5.6 s.
+
 ## Backend tests (`api/`, Daniel)
 
 `pytest`, 87 tests. They never call a real LLM: `tests/conftest.py` clears the keys.
@@ -467,6 +521,13 @@ What no test covers yet, most important first.
 7. **Render speed.** "9 variants in under 60 s" (API-13) cannot run until `drawtext` is installed.
 8. **Sound.** Whether a hook starts on the right beat, and whether every clip has sound, needs a person
    listening.
+9. **Animations against the real backend.** The animation cases use mock data only. With the real
+   backend the demo job is `done` at once, so the results end the 150 ms exit early, a path mock data
+   never takes. Run `run.sh real` before Check 2. Smoothness is measured only in headless Chrome on
+   David's Mac; check it by eye on the stage laptop and projector.
+10. **Pressing 1 in the very first frame of the hooks screen.** Before wavesurfer has made its regions
+    (about 20–30 ms), card 1 turns active but no audio plays. This was already the case before the
+    animations, and a person can hardly press that fast. ANIM-05 presses at 100 ms and passes.
 
 ## Checks a person does
 

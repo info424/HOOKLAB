@@ -1,8 +1,9 @@
 "use client";
-import { useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import type { Results } from "@/lib/types";
 import { STYLE_NAME } from "@/lib/labels";
 import { copyText, downloadFile } from "@/lib/download";
+import { calm, riseFromCard } from "@/lib/motion";
 
 const PARTS = [["hook", "Hook", 30], ["length", "Durată", 25], ["cut_density", "Ritm", 25], ["caption", "Text", 20]] as const;
 
@@ -12,6 +13,19 @@ export default function WinnerPanel({ results }: { results: Results }) {
   const [copied, setCopied] = useState(false);
   const [saving, setSaving] = useState(false);
   const [failedUrl, setFailedUrl] = useState<string | null>(null);
+  const video = useRef<HTMLVideoElement>(null);
+  const winnerId = w?.variant_id;
+
+  // Click 5, the one orchestrated moment: the winning clip rises out of its card in the grid into
+  // this panel, the score lands, the bars fill, the 3 numbers follow (fx-* in globals.css).
+  useLayoutEffect(() => {
+    const v = video.current;
+    if (!v || !winnerId || calm()) return;
+    const card = document.querySelector<HTMLElement>(`button[aria-label="Redă ${CSS.escape(winnerId)}"]`);
+    const anim = riseFromCard(v, card);
+    return () => anim.cancel();
+  }, [winnerId]);
+
   if (!w) return null;
 
   const postText = `${w.post_text} ${w.hashtags.map((h) => "#" + h).join(" ")}`;
@@ -23,30 +37,30 @@ export default function WinnerPanel({ results }: { results: Results }) {
   };
 
   return (
-    <section id="winner" className="pop-in scroll-mt-4 mb-8 grid gap-6 rounded-2xl bg-panel p-4 sm:p-6
+    <section id="winner" className="scroll-mt-4 mb-8 grid gap-6 rounded-2xl bg-panel p-4 sm:p-6
       grid-cols-1 md:grid-cols-[minmax(0,1fr)_minmax(0,2fr)] xl:grid-cols-[minmax(0,1fr)_minmax(0,3fr)]">
-      <video src={w.video_url} poster={w.thumb_url} controls playsInline
+      <video ref={video} src={w.video_url} poster={w.thumb_url} controls playsInline
              className="mx-auto aspect-[9/16] w-full max-w-sm max-h-[70dvh] rounded-xl bg-black object-cover" />
-      <div className="flex flex-col">
+      <div className="fx-col flex flex-col">
         <p className="text-xl text-mute">Varianta câștigătoare · {w.hook_id} · {STYLE_NAME[w.style] ?? w.style}</p>
-        <p className="font-display text-[clamp(4rem,8vw,8rem)] font-bold leading-none text-hi">
+        <p className="fx-land font-display text-[clamp(4rem,8vw,8rem)] font-bold leading-none text-hi">
           {w.score}<span className="text-[0.35em] text-mute"> /100</span>
         </p>
         <p className="mt-3 text-[clamp(1.15rem,1.6vw,1.7rem)] leading-snug">{results.explanation}</p>
 
-        <div className="mt-5 space-y-2">
+        <div className="fx-bars mt-5 space-y-2">
           {PARTS.map(([k, label, max]) => (
             <div key={k} className="flex items-center gap-3 text-xl">
               <span className="w-24 shrink-0">{label}</span>
               <div className="h-5 flex-1 overflow-hidden rounded-full bg-line">
-                <div className="h-5 rounded-full bg-hi" style={{ width: `${Math.min(100, (w.score_breakdown[k] / max) * 100)}%` }} />
+                <div className="fx-fill h-5 rounded-full bg-hi" style={{ width: `${Math.min(100, (w.score_breakdown[k] / max) * 100)}%` }} />
               </div>
               <span className="w-16 shrink-0 text-right tabular-nums">{w.score_breakdown[k]}/{max}</span>
             </div>
           ))}
         </div>
 
-        <div className="mt-6 grid grid-cols-3 gap-3 text-center">
+        <div className="fx-stats mt-6 grid grid-cols-3 gap-3 text-center">
           <Stat value={String(s.variants_generated)} label="variante" />
           <Stat value={`${Math.round(s.generation_sec)} s`} label="generare" />
           <Stat value={`~${s.manual_hours_saved.toLocaleString("ro-RO")} h`} label="montaj economisit (estimare)" />

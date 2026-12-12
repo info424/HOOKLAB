@@ -8,7 +8,7 @@ export default function UploadPanel({ busy, onUpload, onDemo }:
   const pick = (f?: File) => { if (f && !busy) onUpload(f, notes); };
 
   return (
-    <section className="mx-auto w-full max-w-4xl pop-in">
+    <section className="mx-auto w-full max-w-4xl fx-quiet">
       <p className="font-display text-[clamp(1.6rem,3.2vw,3rem)] font-bold leading-tight mb-6">
         Încarci piesa. Primești hook-ul,<br className="hidden sm:block" /> 9 clipuri și pe cel de postat primul.
       </p>

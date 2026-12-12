@@ -18,12 +18,12 @@ export default function VariantCard({ v, winner, rank }: { v: Variant; winner: b
   };
 
   return (
-    <figure className={`pop-in relative overflow-hidden rounded-xl bg-panel ${winner ? "ring-4 ring-hi" : ""}`}>
+    <figure className={`relative overflow-hidden rounded-xl bg-panel ${winner ? "ring-4 ring-hi" : ""}`}>
       {winner && (
-        <span className="absolute left-2 top-2 z-10 rounded-md bg-hi px-2 py-0.5 text-base font-bold text-black">CÂȘTIGĂTOARE</span>
+        <span className="fx-badge absolute left-2 top-2 z-10 rounded-md bg-hi px-2 py-0.5 text-base font-bold text-black">CÂȘTIGĂTOARE</span>
       )}
       {rank !== undefined && !winner && (
-        <span className="absolute left-2 top-2 z-10 rounded-md bg-black/70 px-2 py-0.5 text-base font-bold">#{rank}</span>
+        <span className="fx-badge absolute left-2 top-2 z-10 rounded-md bg-black/70 px-2 py-0.5 text-base font-bold">#{rank}</span>
       )}
       <button onClick={toggle} className="relative block w-full" aria-label={`Redă ${v.variant_id}`}>
         <video ref={ref} src={v.video_url} poster={v.thumb_url} playsInline preload="metadata"

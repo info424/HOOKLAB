@@ -7,6 +7,7 @@ import UploadPanel from "@/components/UploadPanel";
 import HookWaveform, { type HookWaveformHandle } from "@/components/HookWaveform";
 import VariantGrid from "@/components/VariantGrid";
 import WinnerPanel from "@/components/WinnerPanel";
+import { calm } from "@/lib/motion";
 
 type Stage = "upload" | "hooks" | "variants";
 
@@ -115,7 +116,7 @@ export default function Home() {
 
   // The winner appears on top by itself (click 5): bring it into view when it lands.
   useEffect(() => {
-    if (results) document.getElementById("winner")?.scrollIntoView({ behavior: "smooth", block: "start" });
+    if (results) document.getElementById("winner")?.scrollIntoView({ behavior: calm() ? "auto" : "smooth", block: "start" });
   }, [results]);
 
   // Stage shortcuts for the operator: D demo, 1/2/3 hooks, G generate, N new track, Esc stop audio.
@@ -145,7 +146,7 @@ export default function Home() {
         <div className="flex items-center gap-4">
           {api.MOCK && <span className="hidden sm:inline rounded-md border border-line px-2 py-1 text-base text-mute whitespace-nowrap">date mock</span>}
           {stage !== "upload" && (
-            <button className="whitespace-nowrap rounded-xl bg-line px-4 py-2 text-lg hover:bg-[#3a3a3a]" onClick={reset}>
+            <button className="fx-fade whitespace-nowrap rounded-xl bg-line px-4 py-2 text-lg hover:bg-[#3a3a3a]" onClick={reset}>
               Piesă nouă <kbd>N</kbd>
             </button>
           )}
@@ -153,7 +154,7 @@ export default function Home() {
       </header>
 
       {error && (
-        <div role="alert" className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl bg-red-700 px-4 py-3 text-xl">
+        <div role="alert" className="fx-drop mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl bg-red-700 px-4 py-3 text-xl">
           <span>{error}</span>
           <span className="flex flex-wrap gap-3">
             {job?.status === "done" && !results && (
@@ -178,7 +179,8 @@ export default function Home() {
 
       {stage === "upload" && <UploadPanel busy={busy} onUpload={onUpload} onDemo={onDemo} />}
       {stage !== "upload" && track && (
-        <HookWaveform ref={wave} track={track} onGenerate={onGenerate} busy={busy} compact={stage === "variants"} />
+        <HookWaveform ref={wave} track={track} onGenerate={onGenerate} busy={busy} compact={stage === "variants"}
+                      hasResults={!!results} />
       )}
       {stage === "variants" && job && (
         <>
