@@ -52,7 +52,7 @@ and `web/lib/types.ts` (David) mirror it field for field.
   Caption prompts must tell the model not to mention or imitate real artists.
 - **Code is written only during the event.** The handoff snippets are a starting guide, typed in today.
 - **AI use must be declared.** Keep `AI_USAGE.md` (or a README section) listing which parts used AI.
-- **No secrets in git.** `ANTHROPIC_API_KEY` lives only in the local env/`.env` (gitignored) and in
+- **No secrets in git.** `GEMINI_API_KEY` / `ANTHROPIC_API_KEY` live only in the local env/`.env` (gitignored) and in
   Railway variables. Never print keys in logs, commits or chat.
 - **No real assets → wait.** Don't fabricate or download a substitute *demo* song or b-roll; the demo
   song and b-roll come only from Andrei. Exception for testing the pipeline: openly licensed songs
@@ -83,7 +83,9 @@ and `web/lib/types.ts` (David) mirror it field for field.
 ## Backend (`api/`) — Daniel
 
 Stack: Python **3.12**, FastAPI + Uvicorn + python-multipart, librosa/soundfile/numpy, ffmpeg CLI,
-`anthropic` SDK (`claude-opus-5-5`, effort `low`, JSON-schema output, template fallback),
+captions via **Gemini** (`GEMINI_API_KEY`, `GEMINI_MODEL`, default `gemini-3.5-flash-lite`, REST + JSON schema)
+or Claude (`ANTHROPIC_API_KEY`, `claude-opus-5-5`); Gemini wins if both keys exist, `CAPTIONS_PROVIDER`
+forces one; any failure falls back to Romanian templates. `api/.env` is loaded at startup (real env wins),
 in-memory jobs with `ThreadPoolExecutor(3)`, JSON files on disk, Docker on Railway.
 
 Layout (follow it):
@@ -132,7 +134,7 @@ python -m app.freeze <track_id>           # freeze a finished run into cache/dem
 Smoke tests to keep green (`api/tests/`): `/api/health`; `GET /api/tracks/demo` shape (400 waveform
 values, 3 sorted hooks, 8–15 s each); demo job is `done` with 9 variants; `results` sorted by score,
 winner = first, every `score == sum(score_breakdown)`; error bodies match the error shape; caption
-fallback works with no `ANTHROPIC_API_KEY`.
+fallback works with no LLM key. Tests never call a real LLM (`tests/conftest.py` clears the keys).
 
 ## Frontend (`web/`) — David
 
