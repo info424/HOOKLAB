@@ -40,3 +40,6 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+# incoming videos: never commit until rights are confirmed (Art. 9.2)
+/public/video/*.mp4
