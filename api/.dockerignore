@@ -26,4 +26,3 @@ Dockerfile
 .DS_Store
 .git
 .gitignore
-assets/broll_review/
