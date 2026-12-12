@@ -15,6 +15,7 @@ Deviations from the handoff (bug fixes / gaps):
   DemoNotCached (the route turns it into a contract error) instead of crashing.
 """
 import copy
+import os
 import logging
 import shutil
 import threading
@@ -209,7 +210,7 @@ def _run(jid, track, hook_ids):
 # --- Beach Please Wrapped --------------------------------------------------------------------------
 # One render per Wrapped in its own thread. Above MAX_WRAPPED renders at once, new requests get the
 # persona's pre-rendered video (build fast=True, fallback texts: no LLM wait), returned already done.
-MAX_WRAPPED = 3
+MAX_WRAPPED = int(os.getenv("WRAPPED_MAX_RENDERS", "2"))   # Railway CPU is shared with the variant pool
 WRAPPED_ACTIVE: dict[str, str] = {}  # wrapped_id -> job_id while rendering
 
 
@@ -248,6 +249,9 @@ def start_wrapped(req):
             jid = _new_id()
             JOBS[jid] = _wrapped_job(jid, req, "demo", "done", 1.0, 1)
             return copy.deepcopy(JOBS[jid])
+    with LOCK:
+        active = set(WRAPPED_ACTIVE)
+    wrapped.prune(active)   # keep Railway's disk bounded (WRAPPED_KEEP newest fan Wrapped)
     with LOCK:
         jid, wid = _new_id(), _new_wid()
         busy = len(WRAPPED_ACTIVE) >= MAX_WRAPPED

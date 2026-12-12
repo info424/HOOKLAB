@@ -7,6 +7,10 @@ Texts: one LLM call (provider() like captions), any failure -> Romanian fallback
 """
 import functools
 import json
+import time
+import threading
+import shutil
+import os
 import logging
 import random
 import re
@@ -29,6 +33,37 @@ FALLBACK_TAGS = ["beachplease", "wrapped", "5gang", "costinesti"]
 WRAPPED_ID = re.compile(r"^(demo|w_[0-9a-f]{6})$")
 TRACK_ID = re.compile(r"^(demo|t_[0-9a-f]{6})$")
 LLM_TIMEOUT = 8.0
+# The LLM key is shared with HOOKLAB's captions (free tier): audience traffic on Wrapped must not use up the
+# quota the pitch needs. WRAPPED_LLM=0 -> always the fallback texts; otherwise at most WRAPPED_LLM_PER_MIN
+# calls per minute, the rest get the fallback texts.
+LLM_PER_MIN = int(os.getenv("WRAPPED_LLM_PER_MIN", "6"))
+_LLM_CALLS: list[float] = []
+_LLM_LOCK = threading.Lock()
+
+
+def _llm_allowed():
+    if os.getenv("WRAPPED_LLM", "1") == "0" or LLM_PER_MIN <= 0:
+        return False
+    now = time.monotonic()
+    with _LLM_LOCK:
+        _LLM_CALLS[:] = [t for t in _LLM_CALLS if now - t < 60]
+        if len(_LLM_CALLS) >= LLM_PER_MIN:
+            return False
+        _LLM_CALLS.append(now)
+        return True
+
+
+# Disk: every full render keeps ~3 MB; keep only the newest WRAPPED_KEEP fan Wrapped (never demo/personas).
+KEEP = int(os.getenv("WRAPPED_KEEP", "150"))
+
+
+def prune(active=()):
+    """Delete the oldest data/w_* folders beyond KEEP, never one that is still rendering."""
+    dirs = sorted((d for d in store.DATA.glob("w_*") if d.is_dir() and WRAPPED_ID.match(d.name)),
+                  key=lambda d: d.stat().st_mtime, reverse=True)
+    for d in dirs[KEEP:]:
+        if d.name not in active:
+            shutil.rmtree(d, ignore_errors=True)
 
 
 @functools.lru_cache(maxsize=None)
@@ -131,7 +166,7 @@ def texts(nick, st, name, force_fallback=False):
     """{persona_line, share_text, hashtags}. Never raises; never logs the nickname."""
     fb = fallback_texts(st, name)
     which = "template" if force_fallback else captions.provider()
-    if which not in ("gemini", "claude"):
+    if which not in ("gemini", "claude") or not _llm_allowed():
         return fb
     data = {"nickname": nick, "persona": name, "concerte": st["sets_seen"], "nopti": st["nights"],
             "ore_live": hours(st["minutes_live"]), "scena_preferata": st["top_stage"],
@@ -233,8 +268,22 @@ def outro_card(name):
 
 
 # --- the Wrapped document --------------------------------------------------------------------------
+def _src(track_id):
+    """Folder with the track's track.json and audio.mp3. The demo reads the committed cache, which never
+    changes: data/demo is rewritten in place by every demo generate (store.install_demo)."""
+    return store.CACHE if track_id == "demo" else store.DATA / track_id
+
+
+def _load_track(track_id):
+    p = _src(track_id) / "track.json"
+    try:
+        return json.loads(p.read_text(encoding="utf-8")) if p.is_file() else None
+    except ValueError:
+        return None
+
+
 def _hook(track_id, hook_id):
-    t = store.load(track_id, "track.json") or {}
+    t = _load_track(track_id) or {}
     h = next((h for h in t.get("hooks", []) if h["hook_id"] == hook_id), None)
     if not h:
         raise RuntimeError("hook not found")
@@ -269,7 +318,7 @@ def build(wid, req, fast=False, force_fallback=False, crf=23, progress=None):
         video_url = f"/media/wrapped_personas/{video}"
         thumb_url = video_url[:-4] + ".jpg"
     else:
-        audio = store.DATA / track_id / "audio.mp3"
+        audio = _src(track_id) / "audio.mp3"
         tmp_out = d / ".wrapped.tmp.mp4"
         render(tmp_out, nick.lower(), set_ids, audio, h["start_sec"], track.get("beats") or [],
                intro_card(nick, st), outro_card(name), crf=crf)
@@ -310,8 +359,8 @@ def validate(body):
     if any(i not in sets_by_id() for i in ids):
         return None, "Unul dintre concerte nu există în program."
     track_id = track_id or "demo"
-    t = store.load(track_id, "track.json") if TRACK_ID.match(track_id) else None
-    if not t or not (store.DATA / track_id / "audio.mp3").is_file():
+    t = _load_track(track_id) if TRACK_ID.match(track_id) else None
+    if not t or not (_src(track_id) / "audio.mp3").is_file():
         return None, "Piesa aleasă nu există."
     hook_id = hook_id or "h1"
     if not any(h.get("hook_id") == hook_id for h in t.get("hooks", [])):

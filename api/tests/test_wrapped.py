@@ -255,3 +255,49 @@ def test_freeze_keeps_demo_wrapped(tmp_path):
     for n in freeze.WRAPPED_FILES:
         assert (dst / n).read_bytes() == b"keep-" + n.encode()
         assert (tmp_path / "data" / "demo" / n).is_file()
+
+
+# --- review fixes -----------------------------------------------------------------------------------
+def test_prune_keeps_newest_and_active(tmp_path, monkeypatch):
+    import os, time as _t
+    from app import wrapped as W
+    tmp_path = tmp_path / "prune"
+    tmp_path.mkdir()
+    monkeypatch.setattr(store, "DATA", tmp_path)
+    monkeypatch.setattr(W, "KEEP", 3)
+    for i in range(6):
+        d = tmp_path / f"w_00000{i}"
+        d.mkdir()
+        os.utime(d, (1000 + i, 1000 + i))
+    (tmp_path / "demo").mkdir()
+    (tmp_path / "wrapped_personas").mkdir()
+    W.prune(active={"w_000000"})
+    left = sorted(p.name for p in tmp_path.iterdir())
+    assert left == ["demo", "w_000000", "w_000003", "w_000004", "w_000005", "wrapped_personas"]
+
+
+def test_llm_switch_and_rate_cap(monkeypatch):
+    from app import captions as C, wrapped as W
+    calls = []
+    monkeypatch.setattr(C, "provider", lambda: "gemini")
+    monkeypatch.setattr(C, "_gemini_items", lambda *a, **k: calls.append(1) or None)
+    st = W.stats(["d1-main-1", "d2-main-2", "d3-main-2"])
+    monkeypatch.setenv("WRAPPED_LLM", "0")
+    W.texts("ana", st, "Night Owl")
+    assert calls == []                       # switch off: no LLM call at all
+    monkeypatch.delenv("WRAPPED_LLM")
+    monkeypatch.setattr(W, "LLM_PER_MIN", 2)
+    monkeypatch.setattr(W, "_LLM_CALLS", [])
+    for _ in range(5):
+        W.texts("ana", st, "Night Owl")
+    assert len(calls) == 2                   # capped per minute, the rest use the fallback texts
+
+
+def test_deep_json_is_bad_input():
+    r = client.post("/api/wrapped", content=b"[" * 100_000, headers={"content-type": "application/json"})
+    assert r.status_code == 400 and r.json()["error"]["code"] == "BAD_INPUT"
+
+
+def test_demo_inputs_come_from_the_cache():
+    from app import wrapped as W
+    assert W._src("demo") == store.CACHE and W._src("t_abcdef") == store.DATA / "t_abcdef"

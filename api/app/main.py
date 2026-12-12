@@ -686,7 +686,7 @@ def wrapped_lineup():
 async def create_wrapped(request: Request):
     try:
         body = json.loads(await request.body() or b"null")
-    except (ValueError, UnicodeDecodeError):
+    except (ValueError, UnicodeDecodeError, RecursionError):
         body = None
     req, msg = await run_in_threadpool(wrapped.validate, body)
     if msg:

@@ -91,3 +91,22 @@ Any change must keep `score == sum(score_breakdown)` and the max values from `CO
      the adapted scores.
    - Landscape proxies are now up to 1080–1280 px high; a long landscape upload on Railway may hit the 150 s
      analysis timeout. Prefer clips under a minute on stage.
+
+## Beach Please Wrapped (Daniel · David · Andrei)
+
+**Status:** built on `feature/wrapped`, not deployed yet (written 2026-12-12).
+
+1. **Names used with permission.** The team has the OK to use the "Beach, Please!" name and "5GANG" in Wrapped
+   (user confirmation, 2026-12-12). The lineup times, stages and the other acts are test data ("date de test").
+2. **Placeholder content.** `api/assets/wrapped/lineup.json`, `personas.json` and the 3 clips in
+   `api/assets/wrapped/clips/` (wide shots of the approved concert footage, no recognizable faces) are
+   placeholders for Andrei to replace. After replacing, run `api/scripts/make_wrapped_cache.py` and commit.
+3. **Settings for the stage (Railway variables).**
+   - `WRAPPED_LLM=0` makes every fan Wrapped use the fixed texts, so audience traffic never touches the Gemini
+     quota the pitch needs for captions. Default: on, capped at `WRAPPED_LLM_PER_MIN=6` calls per minute.
+   - `WRAPPED_MAX_RENDERS` (default 2): renders at once; above it, fans get the pre-rendered persona video.
+   - `WRAPPED_KEEP` (default 150): only the newest fan Wrapped are kept on disk (~3 MB each).
+4. **Stage shortcut.** Nickname `andrei` returns the cached demo Wrapped instantly.
+5. **Known limits.** Wrapped ids are 6 hex characters, so another fan's Wrapped (nickname, stats, video) can be
+   found by guessing; emails and phone numbers are refused, so the exposure is low. There is no bad-word filter
+   on nicknames, and the nickname is burned on a video that carries the festival name.
