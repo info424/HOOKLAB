@@ -70,3 +70,15 @@ Any change must keep `score == sum(score_breakdown)` and the max values from `CO
 5. **Part maxima are fixed in this version.** Hook 30, length 25, cut density 25, caption 20 stay as in
    `CONTRACT.md`. The model changes how points are earned inside each part, not the maxima. Learned part
    weights are the scale-up step and need a contract change.
+6. **The demo track is shared, but resets.** Every visitor uses the same `demo` track. A caption edit or a
+   rescore on it is visible to others until the next "Generează" on the demo (which restores the frozen
+   cache) or a server restart. Video upload on the demo is refused, and dragging a demo segment re-scores it
+   without saving. On stage: press D, then G once before the first edit.
+7. **The demo video is the approved concert clip.** Seconds 22–40 of `concert_raw_02_small.mp4` (16:9),
+   approved for the demo by the user on 2026-12-12; the desktop and YouTube screen-recording part before 22 s
+   is never used. It is center-cropped to 9:16, so the festival's bottom-center banner stays in every clip.
+   The 3 demo segments overlap on purpose (0–10, 4–14, 8–18 s), so neighbouring clips share some shots.
+   Rebuild with `api/scripts/make_concert_demo.py`.
+8. **Known races, not fixed.** A new generation can start while a caption edit is still rendering, and
+   video analyses have no concurrency cap (about 400 MB of memory per 180 s upload). Editing a caption after
+   moving a segment re-cuts only that clip; the other clips keep the old segment until the next generation.
