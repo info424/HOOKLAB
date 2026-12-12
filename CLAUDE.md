@@ -104,7 +104,9 @@ Rules:
 - Every job must end in `done` or `failed`. Never leave the frontend polling forever.
 - Always convert input to wav with ffmpeg before librosa.
 - Burn captions with `drawtext=textfile=...`, never `text=` (diacritics, quotes, `:` break the filter).
-  Font must have Romanian diacritics (Inter Bold).
+  Font must have Romanian diacritics (Inter Bold). On macOS, Homebrew's plain `ffmpeg` has **no
+  `drawtext`**: use `brew install ffmpeg-full && brew unlink ffmpeg && brew link --force ffmpeg-full`.
+  Check with `ffmpeg -filters | grep drawtext`.
 - Output video: 720×1280, H.264 + AAC, `+faststart`, audio starts at the hook. Thumbs 360×640 jpg.
 - Performance target: 9 variants in **< 60 s**. If 60–120 s: drop to 2 styles or `-preset ultrafast`.
   Over 120 s: stage demo runs from cache (Andrei's call at checkpoint 1).
