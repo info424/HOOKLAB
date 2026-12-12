@@ -7,6 +7,7 @@ import { useRef, useState, type PointerEvent as RPointerEvent } from "react";
 import type { Track, TrackVideo, VideoSegment } from "@/lib/types";
 import * as api from "@/lib/api";
 import VideoUpload from "./VideoUpload";
+import { CropPreview, isLandscape, ratioLabel, useFrameAspect } from "./CropPreview";
 
 const MIN = 5, MAX = 15, STEP = 0.5;
 // Clearly different from the hook colours in HookWaveform (yellow, light blue, green).
@@ -27,6 +28,8 @@ export default function VideoTimeline({ track, onTrack, compact }: Props) {
   // Collapsed to one line by default on the hooks screen, so "Generează 9 variante" stays above the fold at
   // 1280x720 and the rehearsed 6-click demo is unchanged. The user opens it when they want the video part.
   const [open, setOpen] = useState(false);
+  const aspect = useFrameAspect(track.video?.filmstrip_url, track.video?.filmstrip_frames);
+  const wide = isLandscape(aspect) ? aspect : null;   // only landscape sources get the crop notes
   if (!track.video && compact) return null;
   if (!compact && !open) {
     const v = track.video;
@@ -36,13 +39,14 @@ export default function VideoTimeline({ track, onTrack, compact }: Props) {
         <span>
           <span className="font-semibold">{v ? "Video-ul tău · 3 momente alese" : "Adaugă video-ul tău (opțional)"}</span>
           {v && <span className="ml-3 text-mute">{v.segments.map((s) => `${s.segment_id} ${s.score}`).join(" · ")}</span>}
+          {v && wide && <span className="ml-3 whitespace-nowrap rounded-md border border-line px-2">{ratioLabel(wide)} → 9:16</span>}
         </span>
         <span className="shrink-0 text-mute">Deschide ▾</span>
       </button>
     );
   }
   if (!track.video) return <VideoUpload trackId={track.track_id} onTrack={onTrack} />;
-  return <Timeline trackId={track.track_id} video={track.video} compact={compact} />;
+  return <Timeline trackId={track.track_id} video={track.video} compact={compact} wide={wide} />;
 }
 
 const r2 = (x: number) => Math.round(x * 100) / 100;
@@ -60,7 +64,7 @@ function fit(mode: Mode, s0: number, e0: number, delta: number, dur: number): [n
   return [s0, r2(clamp(snap(e0 + delta), s0 + MIN, Math.min(dur, s0 + MAX)))];
 }
 
-function Timeline({ trackId, video, compact }: { trackId: string; video: TrackVideo; compact: boolean }) {
+function Timeline({ trackId, video, compact, wide }: { trackId: string; video: TrackVideo; compact: boolean; wide: number | null }) {
   const dur = video.duration_sec;
   const [segs, setSegs] = useState<VideoSegment[]>(video.segments);
   const [src, setSrc] = useState(video);
@@ -133,6 +137,11 @@ function Timeline({ trackId, video, compact }: { trackId: string; video: TrackVi
         <h3 className="text-xl font-semibold">Video-ul tău · 3 momente alese</h3>
         {!compact && editable && <span className="text-lg text-mute">Trage o zonă sau marginile ei (5–15 s)</span>}
       </div>
+      {wide && (
+        <p className="mb-2 text-lg">
+          Video orizontal {ratioLabel(wide)} → clipurile se decupează vertical 9:16, pe centru
+        </p>
+      )}
 
       <div ref={box} className="relative h-[14dvh] min-h-28 select-none overflow-hidden rounded-xl bg-panel"
            style={{ touchAction: "none" }}>
@@ -195,6 +204,10 @@ function Timeline({ trackId, video, compact }: { trackId: string; video: TrackVi
                   )}
                 </p>
                 <p className="mt-1 text-lg text-mute">{s.reason}</p>
+                {wide && (
+                  <CropPreview url={video.filmstrip_url} frames={video.filmstrip_frames} aspect={wide}
+                    atSec={s.start_sec} durSec={dur} color={SEG[i % 3].edge} />
+                )}
                 <p className="mt-2 text-lg text-mute">
                   {PARTS.map(([k, label, max]) => `${label} ${s.breakdown[k]}/${max}`).join(" · ")}
                 </p>

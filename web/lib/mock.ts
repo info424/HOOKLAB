@@ -146,6 +146,12 @@ export const mockVideo: TrackVideo = {
   ],
 };
 
+// Landscape (16:9) source: the backend centre-crops it to 9:16 clips, and the UI shows that crop.
+// Sprite is 12 ffmpeg testsrc2 frames of 192x108 (synthetic placeholder, not team b-roll).
+export const mockVideoLandscape: TrackVideo = {
+  ...mockVideo, filmstrip_url: "/mock/landscape-strip.jpg", filmstrip_frames: 12,
+};
+
 export const mockModelDefault: ModelInfo = { kind: "default", n_videos: 0, confidence: 0, changes: [], sample: false };
 export const mockModelSample: ModelInfo = {
   kind: "adapted", n_videos: 24, confidence: 0.71, sample: true,
@@ -168,17 +174,17 @@ export function mockEditCaption(variantId: string, caption: string): Results {
 }
 
 export function mockTrackWithVideo(): Track {
-  return { ...mockTrack, video: mockVideo };
+  return { ...mockTrack, video: mockVideoLandscape };   // "Folosește video-ul demo" → landscape, to show the crop
 }
 
 export function mockSetSegments(edits: SegmentEdit[]): Track {
-  const segments = mockVideo.segments.map((s) => {
+  const segments = mockVideoLandscape.segments.map((s) => {
     const e = edits.find((x) => x.segment_id === s.segment_id);
     if (!e) return s;
     const score = Math.max(30, Math.min(95, Math.round(s.score - Math.abs((e.end_sec - e.start_sec) - 10) * 2)));
     return { ...s, start_sec: e.start_sec, end_sec: e.end_sec, score, breakdown: segBreakdown(score) };
   });  // stable order v1, v2, v3: never re-sort
-  return { ...mockTrack, video: { ...mockVideo, segments } };
+  return { ...mockTrack, video: { ...mockVideoLandscape, segments } };
 }
 
 export function mockGetModel(): ModelInfo { return model; }
