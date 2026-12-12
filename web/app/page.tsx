@@ -54,7 +54,7 @@ export default function Home() {
     if (id !== runId.current) return;
     setJob(j); setResults(null); setStage("variants");
     if (j.status === "done") await loadResults(j.track_id, id);
-    else if (j.status === "failed") setError(j.error ?? "Generation failed.");
+    else if (j.status === "failed") setError(j.error ?? "Generarea a eșuat.");
     else poll(j.job_id, id);
   });
 
@@ -68,7 +68,7 @@ export default function Home() {
         if (j.status === "done" || j.status === "failed") {
           stopPoll();
           if (j.status === "done") await loadResults(j.track_id, id);
-          else setError(j.error ?? "Generation failed.");
+          else setError(j.error ?? "Generarea a eșuat.");
         }
       } catch { /* a network blip doesn't stop polling */ }
     }, 1000);
@@ -111,10 +111,10 @@ export default function Home() {
           HOOK<span className="text-hi">LAB</span>
         </button>
         <div className="flex items-center gap-4">
-          {api.MOCK && <span className="hidden sm:inline rounded-md border border-line px-2 py-1 text-base text-mute whitespace-nowrap">mock data</span>}
+          {api.MOCK && <span className="hidden sm:inline rounded-md border border-line px-2 py-1 text-base text-mute whitespace-nowrap">date mock</span>}
           {stage !== "upload" && (
             <button className="whitespace-nowrap rounded-xl bg-line px-4 py-2 text-lg hover:bg-[#3a3a3a]" onClick={reset}>
-              New track <kbd>N</kbd>
+              Piesă nouă <kbd>N</kbd>
             </button>
           )}
         </div>
@@ -124,7 +124,7 @@ export default function Home() {
         <div role="alert" className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl bg-red-700 px-4 py-3 text-xl">
           <span>{error}</span>
           {stage === "upload" && (
-            <button onClick={onDemo} className="rounded-lg bg-white px-4 py-1 font-bold text-black">Use the demo track</button>
+            <button onClick={onDemo} className="rounded-lg bg-white px-4 py-1 font-bold text-black">Folosește piesa demo</button>
           )}
         </div>
       )}

@@ -5,21 +5,21 @@ const wave = Array.from({ length: 400 }, (_, i) =>
   Math.min(1, 0.25 + 0.5 * Math.abs(Math.sin(i / 17)) + (i > 130 && i < 170 ? 0.3 : 0)));
 
 export const mockTrack: Track = {
-  track_id: "mock", title: "Demo track", duration_sec: 184.2, bpm: 124,
+  track_id: "mock", title: "Piesa demo", duration_sec: 184.2, bpm: 124,
   audio_url: "/mock/audio.mp3", waveform: wave,
   hooks: [
-    { hook_id: "h1", start_sec: 62.4, end_sec: 74.4, score: 91, label: "Chorus", reason: "Highest energy and repeats 3 times in the track." },
-    { hook_id: "h2", start_sec: 118.0, end_sec: 130.0, score: 78, label: "Drop", reason: "Dense hits right after a break." },
-    { hook_id: "h3", start_sec: 14.1, end_sec: 26.1, score: 64, label: "Strong verse", reason: "Clear vocal entry, above-average energy." },
+    { hook_id: "h1", start_sec: 62.4, end_sec: 74.4, score: 91, label: "Refren", reason: "Cea mai mare energie și se repetă de 3 ori în piesă." },
+    { hook_id: "h2", start_sec: 118.0, end_sec: 130.0, score: 78, label: "Drop", reason: "Densitate mare de lovituri imediat după o pauză." },
+    { hook_id: "h3", start_sec: 14.1, end_sec: 26.1, score: 64, label: "Vers puternic", reason: "Intrare vocală clară, energie peste medie." },
   ],
 };
 
 const STYLES: VariantStyle[] = ["punch", "pov", "lyric"];
 const SCORES = [88, 81, 70, 79, 74, 62, 71, 66, 55];
 const CAPTIONS: Record<VariantStyle, string> = {
-  punch: "when this part kicks in",
-  pov: "POV: it's stuck in your head all day",
-  lyric: "Demo track",
+  punch: "când intră partea asta",
+  pov: "POV: o ai în cap toată ziua",
+  lyric: "Piesa demo",
 };
 
 // Split a total score into the 4 parts without exceeding any max (30/25/25/20).
@@ -44,10 +44,10 @@ function makeVariants(hooks = mockTrack.hooks, bonus = 0, tag = ""): Variant[] {
         video_url: `/mock/${si + 1}.mp4`, thumb_url: `/mock/${si + 1}.jpg`,
         duration_sec: s === "punch" ? 9 : s === "pov" ? 12 : 15,
         caption: CAPTIONS[s],
-        post_text: "Put it on repeat and tell me it doesn't stick.",
-        hashtags: ["newmusic", "fyp", "hook"],
+        post_text: "Pune-o pe repeat și spune-mi dacă nu-ți rămâne în cap.",
+        hashtags: ["muzicaromaneasca", "refren", "fyp"],
         score, score_breakdown: breakdown(score),
-        reason: "Strong hook from the first second, cuts on the beat.",
+        reason: "Hook puternic din prima secundă, tăieturi pe beat.",
       };
     });
   });
@@ -62,7 +62,7 @@ function makeResults(vs: Variant[], sec: number): Results {
       variants_generated: sorted.length, best_score: sorted[0].score, avg_score: avg,
       generation_sec: sec, manual_hours_saved: Math.round((sorted.length * 40) / 60),
     },
-    explanation: `${sorted[0].variant_id} won with ${sorted[0].score} points. The hook starts in the first second, it lasts ${sorted[0].duration_sec} s and cuts on every beat.`,
+    explanation: `Varianta ${sorted[0].variant_id} a câștigat cu ${sorted[0].score} de puncte. Hook-ul pornește din prima secundă, durează ${sorted[0].duration_sec} s și taie pe fiecare beat.`,
   };
 }
 

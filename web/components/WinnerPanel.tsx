@@ -4,7 +4,7 @@ import type { Results } from "@/lib/types";
 import { STYLE_NAME } from "@/lib/labels";
 import { copyText, downloadFile } from "@/lib/download";
 
-const PARTS = [["hook", "Hook", 30], ["length", "Length", 25], ["cut_density", "Rhythm", 25], ["caption", "Text", 20]] as const;
+const PARTS = [["hook", "Hook", 30], ["length", "Durată", 25], ["cut_density", "Ritm", 25], ["caption", "Text", 20]] as const;
 
 export default function WinnerPanel({ results }: { results: Results }) {
   const w = results.variants.find((v) => v.variant_id === results.winner_variant_id) ?? results.variants[0];
@@ -23,7 +23,7 @@ export default function WinnerPanel({ results }: { results: Results }) {
       <video src={w.video_url} poster={w.thumb_url} controls playsInline
              className="mx-auto aspect-[9/16] w-full max-w-sm max-h-[70dvh] rounded-xl bg-black object-cover" />
       <div className="flex flex-col">
-        <p className="text-xl text-mute">Winning variant · {w.hook_id} · {STYLE_NAME[w.style] ?? w.style}</p>
+        <p className="text-xl text-mute">Varianta câștigătoare · {w.hook_id} · {STYLE_NAME[w.style] ?? w.style}</p>
         <p className="font-display text-[clamp(4rem,8vw,8rem)] font-bold leading-none text-hi">
           {w.score}<span className="text-[0.35em] text-mute"> /100</span>
         </p>
@@ -42,18 +42,18 @@ export default function WinnerPanel({ results }: { results: Results }) {
         </div>
 
         <div className="mt-6 grid grid-cols-3 gap-3 text-center">
-          <Stat value={String(s.variants_generated)} label="variants" />
-          <Stat value={`${Math.round(s.generation_sec)} s`} label="to generate" />
-          <Stat value={`~${s.manual_hours_saved} h`} label="editing saved (est.)" />
+          <Stat value={String(s.variants_generated)} label="variante" />
+          <Stat value={`${Math.round(s.generation_sec)} s`} label="generare" />
+          <Stat value={`~${s.manual_hours_saved} h`} label="montaj economisit (estimare)" />
         </div>
 
         <div className="mt-6 flex flex-wrap gap-3">
           <button onClick={download} disabled={saving}
             className="rounded-xl bg-hi px-6 py-3 text-xl font-bold text-black hover:brightness-110 disabled:opacity-60">
-            {saving ? "Downloading…" : "Download variant"}
+            {saving ? "Descarc…" : "Descarcă varianta"}
           </button>
           <button onClick={copy} className="rounded-xl bg-line px-6 py-3 text-xl hover:bg-[#3a3a3a]">
-            {copied ? "Copied ✓" : "Copy post text"}
+            {copied ? "Copiat ✓" : "Copiază textul postării"}
           </button>
         </div>
         <p className="mt-3 text-lg text-mute break-words">{postText}</p>

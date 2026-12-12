@@ -7,14 +7,14 @@ const display = Space_Grotesk({ variable: "--font-display", subsets: ["latin", "
 
 export const metadata: Metadata = {
   title: "HOOKLAB",
-  description: "Find a track's hook, turn it into scored short-video variants, post the winner.",
+  description: "Găsește hook-ul piesei, transformă-l în variante video scurte cu scor și postează câștigătoarea.",
 };
 
 export const viewport: Viewport = { themeColor: "#0a0a0a" };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
-    <html lang="en" className={`${body.variable} ${display.variable} antialiased`}>
+    <html lang="ro" className={`${body.variable} ${display.variable} antialiased`}>
       <body className="min-h-dvh bg-ink text-white">{children}</body>
     </html>
   );

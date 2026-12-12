@@ -9,10 +9,10 @@ async function req<T>(path: string, init?: RequestInit): Promise<T> {
   try {
     r = await fetch(BASE + path, init);
   } catch {
-    throw new Error("Can't reach the server. Check the connection or use the demo track.");
+    throw new Error("Nu pot contacta serverul. Verifică conexiunea sau folosește piesa demo.");
   }
   const body = await r.json().catch(() => null);
-  if (!r.ok) throw new Error(body?.error?.message ?? `Error ${r.status}`);
+  if (!r.ok) throw new Error(body?.error?.message ?? `Eroare ${r.status}`);
   return body as T;
 }
 const wait = (ms: number) => new Promise((res) => setTimeout(res, ms));

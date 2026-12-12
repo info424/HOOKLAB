@@ -1,7 +1,6 @@
 "use client";
 import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from "react";
 import type { Track } from "@/lib/types";
-import { hookLabel } from "@/lib/labels";
 
 const COLORS = ["rgba(255,230,0,.40)", "rgba(124,196,255,.35)", "rgba(110,231,168,.35)"];
 const DOT = ["bg-hi", "bg-[#7cc4ff]", "bg-[#6ee7a8]"];
@@ -99,12 +98,12 @@ const HookWaveform = forwardRef<HookWaveformHandle, Props>(function HookWaveform
             <span className="flex items-center justify-between">
               <span className="font-display text-[clamp(2rem,3.2vw,3.4rem)] font-bold leading-none">{h.score}</span>
               <span className="flex items-center gap-2 text-lg">
-                {active === h.hook_id ? "■ Stop" : "▶ Play"} <kbd>{i + 1}</kbd>
+                {active === h.hook_id ? "■ Stop" : "▶ Ascultă"} <kbd>{i + 1}</kbd>
               </span>
             </span>
             <span className="mt-2 flex items-center gap-2 text-xl font-semibold">
               <span className={`inline-block size-3 rounded-full ${active === h.hook_id ? "bg-black" : DOT[i % 3]}`} />
-              Hook {i + 1} · {hookLabel(h.label)} · {fmt(h.start_sec)}
+              Hook {i + 1} · {h.label} · {fmt(h.start_sec)}
             </span>
             {!compact && <span className={`block text-lg mt-1 ${active === h.hook_id ? "opacity-80" : "text-mute"}`}>{h.reason}</span>}
           </button>
@@ -114,7 +113,7 @@ const HookWaveform = forwardRef<HookWaveformHandle, Props>(function HookWaveform
       {!compact && (
         <button onClick={onGenerate} disabled={busy}
           className="mt-6 w-full sm:w-auto rounded-xl bg-hi px-8 py-4 text-2xl font-bold text-black hover:brightness-110 disabled:opacity-50">
-          {busy ? "Starting…" : "Generate 9 variants"} <kbd className="ml-2 border-black/40">G</kbd>
+          {busy ? "Pornesc…" : "Generează 9 variante"} <kbd className="ml-2 border-black/40">G</kbd>
         </button>
       )}
     </section>

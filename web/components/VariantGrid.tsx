@@ -11,7 +11,7 @@ export default function VariantGrid({ job, results, title }:
       {title && <h3 className="font-display text-2xl font-bold mb-3">{title}</h3>}
       {!results && (
         <div className="mb-4" aria-live="polite">
-          <p className="text-2xl mb-2">Generating variants: <b>{job.done}</b> of {job.total}</p>
+          <p className="text-2xl mb-2">Generez variantele: <b>{job.done}</b> din {job.total}</p>
           <div className="h-4 w-full overflow-hidden rounded-full bg-line">
             <div className="h-4 rounded-full bg-hi transition-[width] duration-700" style={{ width: `${job.progress * 100}%` }} />
           </div>
