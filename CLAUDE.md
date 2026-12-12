@@ -110,8 +110,10 @@ Rules:
   Over 120 s: stage demo runs from cache (Andrei's call at checkpoint 1).
 - **Media in git:** keep `cache/demo` small: encode at CRF 26–28 so the whole folder stays well under
   50 MB and no file nears GitHub's 100 MB limit. No Git LFS.
-- CORS origins come from `CORS_ORIGINS` (exact Vercel domain, no trailing slash). Public base URL
-  from `PUBLIC_BASE_URL`. The backend must be HTTPS in production (Railway; fallback `cloudflared`).
+- CORS: exact origins from `CORS_ORIGINS` (comma-separated, no trailing slash) **plus**
+  `allow_origin_regex` from `CORS_ORIGIN_REGEX`, default `^https://hooklab(-[a-z0-9-]+)?\.vercel\.app$`,
+  so Vercel branch previews work too. Don't use a Next.js proxy: Vercel's ~4.5 MB body limit
+  would break 20 MB uploads. Public base URL from `PUBLIC_BASE_URL`. The backend must be HTTPS in production (Railway; fallback `cloudflared`).
 - Railway disk is ephemeral: anything that must survive a redeploy lives in git (`cache/demo`).
 
 Commands (run from `api/`):
