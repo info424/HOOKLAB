@@ -3,7 +3,7 @@
 import { useState, useSyncExternalStore } from "react";
 import { QRCodeSVG } from "qrcode.react";
 import type { Wrapped } from "@/lib/types";
-import { copyText } from "@/lib/download";
+import { copyText, downloadFile } from "@/lib/download";
 
 const noop = () => () => {};
 const useOrigin = () => useSyncExternalStore(noop, () => window.location.origin, () => "");
@@ -14,6 +14,14 @@ export default function ShareBar({ wrapped, note, onAgain }: {
   onAgain: () => void;
 }) {
   const [copy, setCopy] = useState<"idle" | "ok" | "fail">("idle");
+  const [saving, setSaving] = useState(false);
+  const [saveFailed, setSaveFailed] = useState(false);
+  // <a download> is ignored cross-origin (Vercel page -> Railway video): fetch it as a blob (lib/download).
+  const onDownload = async () => {
+    setSaving(true); setSaveFailed(false);
+    if (!(await downloadFile(wrapped.video_url, `beach-please-wrapped-${wrapped.wrapped_id}.mp4`))) setSaveFailed(true);
+    setSaving(false);
+  };
   const origin = useOrigin();
   const text = `${wrapped.share_text} ${wrapped.hashtags.map((h) => "#" + h).join(" ")}`.trim();
 
@@ -40,10 +48,15 @@ export default function ShareBar({ wrapped, note, onAgain }: {
         <p className="mt-1 text-[20px] leading-snug">{wrapped.persona.line}</p>
       </div>
 
-      <a href={wrapped.video_url} download={`beach-please-wrapped-${wrapped.wrapped_id}.mp4`}
-        className="rounded-2xl bg-hi px-6 py-4 text-center text-[22px] font-bold text-black hover:brightness-110">
-        Descarcă video
-      </a>
+      <button type="button" onClick={onDownload} disabled={saving}
+        className="rounded-2xl bg-hi px-6 py-4 text-center text-[22px] font-bold text-black hover:brightness-110 disabled:opacity-70">
+        {saving ? "Se descarcă…" : "Descarcă video"}
+      </button>
+      {saveFailed && (
+        <p role="alert" className="-mt-2 text-[18px] text-[#ff8a7a]">
+          Nu am putut descărca. <a href={wrapped.video_url} target="_blank" rel="noopener" className="underline">Deschide video-ul</a> și salvează-l din meniu.
+        </p>
+      )}
       <p className="-mt-2 text-[18px] text-mute">Postează-l cu sunetul oficial.</p>
 
       <button type="button" onClick={onCopy}
