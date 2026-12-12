@@ -23,3 +23,6 @@ web/.vercel/
 
 # os
 .DS_Store
+
+# openly licensed test songs (never committed, never demo)
+api/assets/dev/

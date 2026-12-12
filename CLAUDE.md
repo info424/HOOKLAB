@@ -54,8 +54,11 @@ and `web/lib/types.ts` (David) mirror it field for field.
 - **AI use must be declared.** Keep `AI_USAGE.md` (or a README section) listing which parts used AI.
 - **No secrets in git.** `ANTHROPIC_API_KEY` lives only in the local env/`.env` (gitignored) and in
   Railway variables. Never print keys in logs, commits or chat.
-- **No real assets → wait.** Don't fabricate or download a substitute demo song or b-roll; until Andrei
-  delivers, write code and tests that don't need them.
+- **No real assets → wait.** Don't fabricate or download a substitute *demo* song or b-roll; the demo
+  song and b-roll come only from Andrei. Exception for testing the pipeline: openly licensed songs
+  (CC0 / CC-BY / Pixabay-style licenses, source and license recorded in `api/assets/dev/SOURCES.md`)
+  may live in `api/assets/dev/`, which is gitignored. They are never committed, never frozen into
+  `cache/demo`, never shown on stage or posted. Tests may generate synthetic audio/video in temp dirs.
 
 ## Language
 
@@ -155,6 +158,12 @@ poll the job every 1 s, deploy on Vercel with Root Directory = `web`.
 | 18–24 | Rehearsals, backup video, sleep |
 
 ## How to work
+
+- **Blocked on a human? Ask to pause, then continue.** When a step needs input from the user or a
+  teammate (an asset, an account login, a key, a URL, a decision, a listening check), don't guess
+  and don't silently skip it. Say exactly what's needed and from whom, and ask the user whether you
+  can stop there. After they give the input, carry on from where you stopped.
+  Subagents can't ask: they stop and report back what input they need, and the main session asks the user.
 
 - Small steps that end in something runnable; verify before saying it works (run it, curl it, test it).
 - When a step is done, give the user one line on what changed and what to tell teammates
