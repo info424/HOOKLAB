@@ -26,3 +26,6 @@ web/.vercel/
 
 # openly licensed test songs (never committed, never demo)
 api/assets/dev/
+
+# agent worktrees
+.claude/worktrees/
