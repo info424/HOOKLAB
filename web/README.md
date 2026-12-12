@@ -1,36 +1,43 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# HOOKLAB — frontend (`web/`)
 
-## Getting Started
+One screen, three states: upload a track → see the 3 hooks on the waveform and play them → see the 9 scored video variants and the winner, explained. Next.js (App Router, TypeScript) + Tailwind + wavesurfer.js. Owner: David. The API contract lives in `../CONTRACT.md`; `lib/types.ts` mirrors it field for field.
 
-First, run the development server:
+## Run
 
-```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+```
+npm install
+cp .env.example .env.local
+npm run dev            # http://localhost:3000
+npm run build          # same build Vercel runs
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+## Environment
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+| Variable | Meaning |
+| --- | --- |
+| `NEXT_PUBLIC_API_URL` | Backend base URL. Local `http://localhost:8000`, production = Daniel's HTTPS Railway URL. |
+| `NEXT_PUBLIC_USE_MOCK` | `1` = fixed mock data from `lib/mock.ts`, `0` = real API. |
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+Both are baked in at **build time**. After changing them on Vercel, redeploy.
 
-## Learn More
+## Deploy (Vercel)
 
-To learn more about Next.js, take a look at the following resources:
+Git integration on the repo, **Root Directory = `web`**. `main` → production, other branches → preview URLs (allowed by the backend's CORS regex).
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+## Stage shortcuts
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+| Key | Action |
+| --- | --- |
+| `D` | Use the demo track (upload screen) |
+| `1` / `2` / `3` | Play / stop hook 1, 2, 3 |
+| `G` | Generate the 9 variants |
+| `N` | New track (back to upload) |
+| `Esc` | Stop all audio and video |
 
-## Deploy on Vercel
+## Any screen size
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+The root font size is fluid (`clamp(16px, 0.55vw + 11px, 24px)` in `app/globals.css`). Every rem-based size scales with the screen, from phone to projector to 4K, and the variant grid auto-fills columns.
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+## Mock media
+
+The files in `public/mock/` (`audio.mp3`, `1.mp4`–`3.mp4`, `1.jpg`–`3.jpg`) are **synthetic placeholders**, generated with ffmpeg (tones and colored boxes). They are **not** the demo song or b-roll. Replace them with Andrei's assets under the same filenames.
