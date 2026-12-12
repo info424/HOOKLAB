@@ -3,10 +3,14 @@ import json
 import logging
 import os
 import re
+import threading
 import unicodedata
+from hashlib import sha1
 
 import anthropic
 import httpx
+
+from . import rubric, store
 
 log = logging.getLogger("hooklab.captions")
 
@@ -157,14 +161,14 @@ def provider():
     return "gemini" if has_gemini else ("claude" if has_claude else "template")
 
 
-def _gemini_items(prompt):
+def _gemini_items(prompt, schema=SCHEMA, temperature=0.9):
     """One Gemini generateContent call with JSON-schema output. Returns the raw items or None."""
     model = os.environ.get("GEMINI_MODEL") or GEMINI_DEFAULT_MODEL
     r = httpx.post(GEMINI_URL.format(model=model), timeout=GEMINI_TIMEOUT,
                    headers={"x-goog-api-key": os.environ["GEMINI_API_KEY"]},
                    json={"contents": [{"role": "user", "parts": [{"text": prompt}]}],
                          "generationConfig": {"responseMimeType": "application/json",
-                                              "responseJsonSchema": SCHEMA, "temperature": 0.9}})
+                                              "responseJsonSchema": schema, "temperature": temperature}})
     if r.status_code != 200:
         log.warning("captions: gemini HTTP %s", r.status_code)
         return None
@@ -220,3 +224,245 @@ def make(track, hook_ids):
             return template(track, hook_ids)
         except Exception:   # malformed track: still give every hook a caption
             return template({}, hook_ids)
+
+
+# ---------------------------------------------------------------------------
+# v2: caption rubric scoring (curiosity / emotion / address / brevity / fit).
+# Scorers return *fractions* {key: 0..1}; rubric.apply turns them into points under any weights.
+# ---------------------------------------------------------------------------
+MAX_USER_CAPTION = 120   # characters, CONTRACT: PATCH body caption is 1-120 characters
+
+SECOND_PERSON = {"tu", "te", "ți", "îți", "ai", "ești", "vezi", "asculți", "știi", "simți", "tău", "ta", "tale",
+                 "tăi", "uiți", "poți", "vrei", "dai", "pui", "fredonezi", "cânți", "dansezi", "ascultă", "pune",
+                 "spune", "salvează", "dă", "imaginează", "recunoaște", "zi"}
+EMOTION_STEMS = ("iubi", "iubir", "dor", "plâng", "lacrim", "inim", "fric", "nebun", "foc", "arde", "explod",
+                 "fericit", "trist", "singur", "rupt", "durer", "liber", "frison", "fior", "urlu", "țip", "aprin",
+                 "emoți", "suflet", "vis", "magi", "epic", "perfect", "uiți tot", "pielea de găină", "dans",
+                 "râd", "râs", "ură", "sărut", "noroc", "panic", "tremur", "vibe", "euforie", "salvar", "urgent")
+TIME_WORDS = ("noaptea", "dimineața", "seara", "diseară", "azi", "mâine", "ieri", "weekend", "vineri", "sâmbătă",
+              "duminică", "luni", "ora ", "minut", "secund", "a zecea", "prima dată", "toată ziua", "oară")
+PLACE_WORDS = ("mașin", "metrou", "tramvai", "autobuz", "trafic", "club", "bucătări", "duș", "birou", "sală",
+               "petrecer", "nunt", "acasă", "oraș", "strad", "lipscani", "plaj", "la mare", "munte", "camer",
+               "școal", "facultat", "concert", "festival", "vecin", "bloc", "taxi", "uber", "aeroport", "parc")
+SETUP_WORDS = ("când", "pov", "până", "abia", "după", "exact", "dintr-odată", "brusc", "nimeni", "eu după")
+FIT_WORDS = {   # label-specific words: full fit points for that hook type
+    "Refren": ("refren", "fredon", "cânt", "repeat", "în cap", "toată ziua", "oară", "iar și iar"),
+    "Drop": ("drop", "intră", "bass", "beat", "bubui", "explod", "volum", "sare", "dans", "tare"),
+    "Vers puternic": ("vers", "cuvint", "cuvânt", "text", "spune", "povest", "ascultă"),
+}
+MOMENT_WORDS = ("partea asta", "partea", "momentul", "aici", "piesa", "piesă", "melodi", "muzic", "ascult",
+                "sunet", "refren", "beat", "drop", "vers", "intră", "secunda")
+LABEL_RO = {k: lbl for k, lbl, _ in rubric.CRITERIA}
+
+
+def _norm(text):
+    return re.sub(r"\s+", " ", unicodedata.normalize("NFC", str(text or ""))).strip().lower()
+
+
+def _words(text):
+    return [w for w in re.split(r"[^\wăâîșțşţ]+", _norm(text), flags=re.UNICODE) if w]
+
+
+def _has(text, needles):
+    return any(n in text for n in needles)
+
+
+def clean_user_caption(text):
+    """Sanitize a user-written caption like _clean_caption, but keep every word: an edited caption is
+    the user's text, and long captions are judged by the brevity criterion instead of being cut."""
+    return _clean_text(text).strip("\"'„”“«» ")
+
+
+def score_caption_rules(caption, hook=None):
+    """Deterministic Romanian heuristics -> {key: 0..1} for the 5 rubric keys. Empty caption -> all zeros."""
+    raw = str(caption or "")
+    text = _norm(raw)
+    words = _words(raw)
+    if not words:
+        return {k: 0.0 for k in rubric.KEYS}
+    n = len(words)
+    wset = set(words)
+    # curiosity: a setup ("când", "POV") plus a concrete detail (time, place, number)
+    number = bool(re.search(r"\d", text))
+    concrete = number or _has(text + " ", TIME_WORDS) or _has(text, PLACE_WORDS)
+    setup = _has(f" {text} ", tuple(f" {w}" for w in SETUP_WORDS)) or "?" in text
+    curiosity = 0.45 * setup + 0.4 * concrete + 0.15 * number
+    # emotion: words from a small emotion list, '!' helps a little
+    hits = sum(1 for s in EMOTION_STEMS if s in text)
+    emotion = min(1.0, (0.0, 0.67, 1.0)[min(hits, 2)] + (0.33 if "!" in text else 0.0))
+    # address: second person or a question to the viewer
+    second = bool(wset & SECOND_PERSON)
+    address = 1.0 if second else (0.67 if "?" in text else 0.0)
+    # brevity: today's word brackets (3-8 best), long lines read slower
+    brevity = 1.0 if 3 <= n <= 8 else (0.5 if n < 3 else (0.6 if n <= 12 else 0.25))
+    if len(text) > 50:
+        brevity = max(0.0, brevity - 0.25)
+    # fit: words that match the hook type (Refren / Drop / Vers), else generic "this moment" words
+    label = (hook or {}).get("label") if isinstance(hook, dict) else None
+    specific = FIT_WORDS.get(label) if label in FIT_WORDS else tuple(w for ws in FIT_WORDS.values() for w in ws)
+    fit = 1.0 if _has(text, specific) else (0.5 if _has(text, MOMENT_WORDS) else 0.0)
+    fracs = {"curiosity": curiosity, "emotion": emotion, "address": address, "brevity": brevity, "fit": fit}
+    # clutter: hashtags or several emoji make the burned text harder to read
+    emoji = sum(1 for ch in raw if unicodedata.category(ch) == "So")
+    if "#" in raw or emoji > 1:
+        fracs = {k: v * 0.7 for k, v in fracs.items()}
+        fracs["brevity"] = max(0.0, fracs["brevity"] - 0.3)
+    return {k: round(min(1.0, max(0.0, float(v))), 3) for k, v in fracs.items()}
+
+
+def rules_reason(fracs):
+    """One Romanian sentence from the fractions: strongest and weakest criterion (weighted by default max)."""
+    if not any(fracs.get(k, 0) for k in rubric.KEYS):
+        return "Scor euristic: fără text pe video, partea de text nu primește puncte."
+    w = rubric.DEFAULT_WEIGHTS
+    best = max(rubric.KEYS, key=lambda k: (fracs.get(k, 0), w[k]))
+    weak = min(rubric.KEYS, key=lambda k: (fracs.get(k, 0), -w[k]))
+    if fracs.get(weak, 0) >= 0.99:
+        return "Scor euristic: textul bifează toate criteriile."
+    return (f"Scor euristic: punct forte „{LABEL_RO[best].lower()}”, "
+            f"de îmbunătățit „{LABEL_RO[weak].lower()}”.")
+
+
+def _rules(caption, hook=None):
+    fracs = score_caption_rules(caption, hook)
+    return fracs, rules_reason(fracs), "rules"
+
+
+# --- AI scorer (Gemini), cached by caption text ---
+SCORE_ITEM = {"type": "object", "additionalProperties": False,
+              "required": ["index", *rubric.KEYS, "reason"],
+              "properties": {"index": {"type": "integer"},
+                             **{k: {"type": "integer"} for k in rubric.KEYS},
+                             "reason": {"type": "string"}}}
+SCORE_SCHEMA = {"type": "object", "additionalProperties": False, "required": ["items"],
+                "properties": {"items": {"type": "array", "items": SCORE_ITEM}}}
+CRITERIA_HINT = {
+    "curiosity": "curiozitate cu un detaliu concret (o oră, un loc, un număr, o situație)",
+    "emotion": "încărcătură emoțională puternică",
+    "address": "vorbește direct cu privitorul (persoana a doua sau o întrebare)",
+    "brevity": "scurt și ușor de citit în 2 secunde",
+    "fit": "se potrivește cu momentul din piesă (refren, drop, vers)",
+}
+_CACHE: dict[str, dict] = {}
+_CACHE_LOCK = threading.Lock()
+_cache_loaded = False
+
+
+def _cache_file():
+    return store.DATA / "caption_scores.json"
+
+
+def _cache_key(caption, hook):
+    """Same normalized text (and same hook type, which the 'fit' criterion depends on) -> same score."""
+    label = (hook or {}).get("label", "") if isinstance(hook, dict) else ""
+    return sha1(f"{label}|{_norm(caption)}".encode("utf-8")).hexdigest()
+
+
+def _cache_get(key):
+    global _cache_loaded
+    with _CACHE_LOCK:
+        if not _cache_loaded:
+            _cache_loaded = True
+            try:
+                disk = json.loads(_cache_file().read_text(encoding="utf-8"))
+                if isinstance(disk, dict):
+                    _CACHE.update({k: v for k, v in disk.items() if k not in _CACHE})
+            except (OSError, ValueError):
+                pass
+        return _CACHE.get(key)
+
+
+def _cache_put(entries):
+    with _CACHE_LOCK:
+        _CACHE.update(entries)
+        try:
+            _cache_file().write_text(json.dumps(_CACHE, ensure_ascii=False), encoding="utf-8")
+        except OSError:
+            log.warning("captions: could not write the caption score cache")
+
+
+def _ai_fracs(it):
+    """One model item -> fractions, sub-scores clamped to the default maxima. Raises on bad values."""
+    w = rubric.DEFAULT_WEIGHTS
+    return {k: max(0, min(w[k], int(round(float(it[k]))))) / w[k] for k in rubric.KEYS}
+
+
+def _gemini_scores(batch):
+    """batch: [(caption, hook)] -> {index: (fracs, reason)} for the items the model answered well."""
+    w = rubric.DEFAULT_WEIGHTS
+    lines = [{"index": i, "text": c, "moment": (h or {}).get("label") if isinstance(h, dict) else None}
+             for i, (c, h) in enumerate(batch)]
+    prompt = (
+        "Evaluezi texte scurte arse pe clipuri TikTok/Reels care promovează o piesă nouă în română.\n"
+        "Pentru fiecare text dă note întregi pe criterii, între 0 și maximul indicat:\n"
+        + "\n".join(f"- {k} (max {w[k]}): {CRITERIA_HINT[k]}" for k in rubric.KEYS)
+        + "\nși un câmp reason: o singură propoziție scurtă în română cu diacritice, de ce are scorul ăsta.\n"
+        "Fii strict și consecvent: un text banal ia note mici. Răspunde pentru fiecare index.\n"
+        "Nu menționa și nu imita niciun artist real, nici numele, vocea sau stilul lui.\n"
+        f"Texte: {json.dumps(lines, ensure_ascii=False)}"
+    )
+    raw = _gemini_items(prompt, schema=SCORE_SCHEMA, temperature=0.0)
+    out = {}
+    for it in raw if isinstance(raw, list) else []:
+        try:
+            i = int(it["index"])
+            if not 0 <= i < len(batch) or i in out:
+                continue
+            reason = _clean_text(it.get("reason", ""))[:200].strip()
+            out[i] = (_ai_fracs(it), reason)
+        except (KeyError, TypeError, ValueError):
+            continue
+    return out
+
+
+def score_captions(items):
+    """items: [{"caption": str, "hook": dict | None}] -> [(fracs, reason, source)], same order.
+
+    One Gemini call for every uncached caption. Never raises: no key, any error or a missing item
+    -> the deterministic rules scorer for that item (source "rules"). The Claude provider also uses
+    the rules scorer: one provider for scoring keeps scores consistent and the code small.
+    """
+    items = list(items or [])
+    out = [None] * len(items)
+    try:
+        todo = []
+        for i, it in enumerate(items):
+            cap, hook = (it or {}).get("caption", ""), (it or {}).get("hook")
+            if not _words(cap):
+                out[i] = _rules(cap, hook)
+                continue
+            hit = _cache_get(_cache_key(cap, hook))
+            if hit:
+                out[i] = (dict(hit["fracs"]), hit["reason"], "ai")
+            else:
+                todo.append(i)
+        if todo and provider() == "gemini":
+            got = _gemini_scores([(items[i]["caption"], items[i].get("hook")) for i in todo])
+            fresh = {}
+            for j, i in enumerate(todo):
+                if j not in got:
+                    continue
+                fracs, reason = got[j]
+                if not reason:
+                    reason = rules_reason(fracs).replace("Scor euristic", "Scor AI", 1)
+                out[i] = (fracs, reason, "ai")
+                fresh[_cache_key(items[i]["caption"], items[i].get("hook"))] = {"fracs": fracs, "reason": reason}
+            if fresh:
+                _cache_put(fresh)
+            if len(got) < len(todo):
+                log.warning("captions: AI scored %d of %d captions, rules for the rest", len(got), len(todo))
+    except Exception as e:   # the demo must not depend on the network
+        log.warning("captions: scoring %s, using rules", type(e).__name__)
+    for i, it in enumerate(items):
+        if out[i] is None:
+            try:
+                out[i] = _rules((it or {}).get("caption", ""), (it or {}).get("hook"))
+            except Exception:
+                out[i] = _rules("")
+    return out
+
+
+def analysis(fracs, reason, source, edited, weights=None):
+    """-> (caption_analysis in contract shape, caption points total). weights None = default model."""
+    criteria, total = rubric.apply(fracs, weights)
+    return {"criteria": criteria, "reason": reason, "source": source, "edited": bool(edited)}, total

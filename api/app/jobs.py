@@ -26,6 +26,7 @@ from . import store
 log = logging.getLogger("hooklab.jobs")
 
 POOL = ThreadPoolExecutor(max_workers=3)  # 3 renders in parallel; raise to 4 if the machine copes
+SCORER = ThreadPoolExecutor(max_workers=2)  # v2: caption scoring (one LLM call) runs beside the renders
 STYLES = ("punch", "pov", "lyric")
 JOBS: dict[str, dict] = {}
 ACTIVE: dict[str, str] = {}  # track_id -> job_id of the queued/running job
@@ -39,6 +40,26 @@ class DemoNotCached(Exception):
 def _pipeline():
     from . import captions, scoring, variants
     return variants, scoring, captions
+
+
+def sort_key(track):
+    """Ranking used for results: score, then the stronger hook, then style order (punch > pov > lyric)."""
+    rank = {h["hook_id"]: i for i, h in enumerate(track["hooks"])}
+    return lambda v: (-v["score"], rank.get(v["hook_id"], 99),
+                      STYLES.index(v["style"]) if v.get("style") in STYLES else 99)
+
+
+def score_texts(captions_mod, items):
+    """v2: rubric fractions for every caption in one batch. Never raises: if the scorer is missing or
+    fails, every caption gets the deterministic rules score, so generation always finishes."""
+    try:
+        out = captions_mod.score_captions(items)
+        if isinstance(out, list) and len(out) == len(items):
+            return out
+    except Exception:
+        log.exception("caption scoring failed, using rules")
+    from . import captions as real   # the module under test may be a fake without score_captions
+    return [real._rules(it["caption"], it.get("hook")) for it in items]
 
 
 def get(jid):
@@ -105,27 +126,36 @@ def _run(jid, track, hook_ids):
         variants, scoring, captions = _pipeline()
         texts = {(c["hook_id"], c["style"]): c for c in captions.make(track, hook_ids)}
         d = store.track_dir(tid)
+        hooks = [h for h in track["hooks"] if h["hook_id"] in hook_ids]
+        by_id = {h["hook_id"]: h for h in hooks}
+        keys = [k for k in texts if k[0] in by_id]
+        # v2: score all captions in one call while the renders run; one() waits for it after its render
+        scored = SCORER.submit(score_texts, captions,
+                               [{"caption": texts[k]["caption"], "hook": by_id[k[0]]} for k in keys])
 
         def one(hook, style):
+            from . import captions as cap_rules
             c = texts[(hook["hook_id"], style)]
             path, n_cuts, length = variants.render(d, hook, track["beats"], style, c["caption"])
-            total, br, reason = scoring.score(hook, n_cuts, length, c["caption"])
+            fracs, why, source = dict(zip(keys, scored.result()))[(hook["hook_id"], style)]
+            analysis, cap_total = cap_rules.analysis(fracs, why, source, edited=False)
+            total, br, reason = scoring.score(hook, n_cuts, length, c["caption"], caption_points=cap_total)
             v = {"variant_id": f"{hook['hook_id']}-{style}", "hook_id": hook["hook_id"], "style": style,
                  "video_url": f"/media/{tid}/{path.name}",
                  "thumb_url": f"/media/{tid}/{path.with_suffix('.jpg').name}",
                  "duration_sec": round(float(length), 2), "caption": c["caption"], "post_text": c["post_text"],
                  "hashtags": [h.lstrip("#") for h in c["hashtags"]][:5], "score": total,
-                 "score_breakdown": br, "reason": reason,
+                 "score_breakdown": br, "reason": reason, "caption_analysis": analysis,
                  # v2: internal facts for re-scoring without re-rendering (stripped by store.with_urls).
                  "facts": {"n_cuts": int(n_cuts), "length": round(float(length), 2), "hook_offset": 0.0,
-                           "hook_score": int(hook.get("score", 0) or 0)}}
+                           "hook_score": int(hook.get("score", 0) or 0),
+                           "caption_fracs": fracs, "caption_source": source}}
             with LOCK:
                 job["variants"].append(store.with_urls(v))
                 job["done"] += 1
                 job["progress"] = round(job["done"] / job["total"], 2)
             return v
 
-        hooks = [h for h in track["hooks"] if h["hook_id"] in hook_ids]
         futs = [POOL.submit(one, h, s) for h in hooks for s in STYLES]
         vs, errors = [], []
         for f in futs:
@@ -137,8 +167,7 @@ def _run(jid, track, hook_ids):
         if not vs:
             raise RuntimeError(errors[0] if errors else "nicio variantă generată")
         # ties: the stronger hook wins, then style order (punch > pov > lyric)
-        rank = {h["hook_id"]: i for i, h in enumerate(track["hooks"])}
-        vs.sort(key=lambda v: (-v["score"], rank.get(v["hook_id"], 99), STYLES.index(v["style"])))
+        vs.sort(key=sort_key(track))
         res = {"track_id": tid, "winner_variant_id": vs[0]["variant_id"], "variants": vs,
                "summary": {"variants_generated": len(vs), "best_score": vs[0]["score"],
                            "avg_score": round(sum(v["score"] for v in vs) / len(vs)),
