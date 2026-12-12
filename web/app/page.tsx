@@ -10,6 +10,7 @@ import VariantGrid from "@/components/VariantGrid";
 import WinnerPanel from "@/components/WinnerPanel";
 import DataUploadCard from "@/components/DataUploadCard";
 import FeedbackLoop from "@/components/FeedbackLoop"; // v2 F
+import VideoDashboard from "@/components/VideoDashboard"; // v2 G
 
 type Stage = "upload" | "hooks" | "variants";
 
@@ -28,6 +29,7 @@ export default function Home() {
   const runId = useRef(0);                  // ignores responses that arrive after "New track"
   const wave = useRef<HookWaveformHandle>(null);
   const [loopOpen, setLoopOpen] = useState(false); // v2 F
+  const [dashOpen, setDashOpen] = useState(false); // v2 G
 
   const stopPoll = () => { pollId.current++; if (timer.current) clearTimeout(timer.current); timer.current = null; };
 
@@ -168,19 +170,35 @@ export default function Home() {
   }, []);
   // end v2 F
 
+  // v2 G: P opens the per-video dashboard concept (VideoDashboard closes itself on Escape or P).
+  useEffect(() => {
+    const h = (e: KeyboardEvent) => {
+      if (e.metaKey || e.ctrlKey || e.altKey || (e.target as HTMLElement).closest("input, textarea")) return;
+      if (e.key === "p" || e.key === "P") setDashOpen(true);
+    };
+    window.addEventListener("keydown", h);
+    return () => window.removeEventListener("keydown", h);
+  }, []);
+  // end v2 G
+
   return (
     <main className="mx-auto w-full max-w-[min(100%,120rem)] px-4 py-4 sm:px-8 sm:py-6">
       <header className="mb-6 flex items-center justify-between gap-4">
         <button onClick={reset} className="font-display text-[clamp(1.8rem,3vw,3rem)] font-bold tracking-tight">
           HOOK<span className="text-hi">LAB</span>
         </button>
-        <div className="flex items-center gap-4">
+        <div className="flex flex-wrap items-center justify-end gap-x-4 gap-y-2">
           {api.MOCK && <span className="hidden sm:inline rounded-md border border-line px-2 py-1 text-base text-mute whitespace-nowrap">date mock</span>}
           {/* v2 F */}
           <button className="whitespace-nowrap rounded-xl bg-line px-4 py-2 text-lg hover:bg-[#3a3a3a]" onClick={() => setLoopOpen(true)}>
             Cum învață <kbd>L</kbd>
           </button>
           {/* end v2 F */}
+          {/* v2 G */}
+          <button className="whitespace-nowrap rounded-xl bg-line px-4 py-2 text-lg hover:bg-[#3a3a3a]" onClick={() => setDashOpen(true)}>
+            Panou <kbd>P</kbd>
+          </button>
+          {/* end v2 G */}
           {stage !== "upload" && (
             <button className="whitespace-nowrap rounded-xl bg-line px-4 py-2 text-lg hover:bg-[#3a3a3a]" onClick={reset}>
               Piesă nouă <kbd>N</kbd>
@@ -232,6 +250,7 @@ export default function Home() {
         <DataUploadCard trackId={results?.track_id ?? null} model={model} onModel={setModel} onResults={applyResults} />
       )}
       {loopOpen && <FeedbackLoop onClose={() => setLoopOpen(false)} /> /* v2 F */}
+      {dashOpen && <VideoDashboard onClose={() => setDashOpen(false)} /> /* v2 G */}
     </main>
   );
 }
