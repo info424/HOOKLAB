@@ -38,14 +38,25 @@ export default function Home() {
     }
   }
 
+  // Backend job.error may be "CODE: english detail". Users see Romanian.
+  const failText = (raw: string | null) => {
+    if (raw) console.warn("job failed:", raw);
+    return "Generarea a eșuat. Încearcă din nou sau folosește piesa demo.";
+  };
+
   const onUpload = (f: File, notes: string) => run(async (id) => {
     const t = await api.uploadTrack(f, f.name.replace(/\.[^.]+$/, ""), notes);
     if (id === runId.current) { setTrack(t); setStage("hooks"); }
   });
-  const onDemo = () => run(async (id) => {
+  const onDemo = () => {
+    if (stage !== "upload") { runId.current++; stopPoll(); wave.current?.stop(); setJob(null); setResults(null); }
+    return loadDemo();
+  };
+  const loadDemo = () => run(async (id) => {
     const t = await api.getTrack("demo");
     if (id === runId.current) { setTrack(t); setStage("hooks"); }
   });
+  const failed = job?.status === "failed";
   const onGenerate = () => run(async (id) => {
     if (!track) return;
     wave.current?.stop();
@@ -54,7 +65,7 @@ export default function Home() {
     if (id !== runId.current) return;
     setJob(j); setResults(null); setStage("variants");
     if (j.status === "done") await loadResults(j.track_id, id);
-    else if (j.status === "failed") setError(j.error ?? "Generarea a eșuat.");
+    else if (j.status === "failed") setError(failText(j.error));
     else poll(j.job_id, id);
   });
 
@@ -68,7 +79,7 @@ export default function Home() {
         if (j.status === "done" || j.status === "failed") {
           stopPoll();
           if (j.status === "done") await loadResults(j.track_id, id);
-          else setError(j.error ?? "Generarea a eșuat.");
+          else setError(failText(j.error));
         }
       } catch { /* a network blip doesn't stop polling */ }
     }, 1000);
@@ -87,16 +98,16 @@ export default function Home() {
   }, [results]);
 
   // Stage shortcuts for the operator: D demo, 1/2/3 hooks, G generate, N new track, Esc stop audio.
-  const keys = useRef({ stage, busy, onDemo, onGenerate, reset });
-  useEffect(() => { keys.current = { stage, busy, onDemo, onGenerate, reset }; });
+  const keys = useRef({ stage, busy, failed, onDemo, onGenerate, reset });
+  useEffect(() => { keys.current = { stage, busy, failed, onDemo, onGenerate, reset }; });
   useEffect(() => {
     const h = (e: KeyboardEvent) => {
       const t = e.target as HTMLElement;
       if (e.metaKey || e.ctrlKey || e.altKey || t.closest("input, textarea")) return;
       const k = keys.current;
-      if (e.key === "d" && k.stage === "upload" && !k.busy) k.onDemo();
+      if (e.key === "d" && !k.busy && (k.stage === "upload" || k.failed)) k.onDemo();
       else if (["1", "2", "3"].includes(e.key) && k.stage !== "upload") wave.current?.playHook(Number(e.key) - 1);
-      else if (e.key === "g" && k.stage === "hooks" && !k.busy) k.onGenerate();
+      else if (e.key === "g" && !k.busy && (k.stage === "hooks" || k.failed)) k.onGenerate();
       else if (e.key === "n" && k.stage !== "upload") k.reset();
       else if (e.key === "Escape") { wave.current?.stop(); document.querySelectorAll("video").forEach((v) => v.pause()); }
     };
@@ -123,9 +134,18 @@ export default function Home() {
       {error && (
         <div role="alert" className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl bg-red-700 px-4 py-3 text-xl">
           <span>{error}</span>
-          {stage === "upload" && (
-            <button onClick={onDemo} className="rounded-lg bg-white px-4 py-1 font-bold text-black">Folosește piesa demo</button>
-          )}
+          <span className="flex flex-wrap gap-3">
+            {failed && track && (
+              <button onClick={onGenerate} disabled={busy} className="rounded-lg bg-white/90 px-4 py-1 font-bold text-black">
+                Încearcă din nou <kbd className="border-black/40">G</kbd>
+              </button>
+            )}
+            {(stage === "upload" || failed) && track?.track_id !== "demo" && (
+              <button onClick={onDemo} disabled={busy} className="rounded-lg bg-white px-4 py-1 font-bold text-black">
+                Folosește piesa demo <kbd className="border-black/40">D</kbd>
+              </button>
+            )}
+          </span>
         </div>
       )}
 

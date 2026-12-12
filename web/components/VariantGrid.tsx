@@ -4,12 +4,13 @@ import VariantCard from "./VariantCard";
 export default function VariantGrid({ job, results, title }:
   { job: Job; results: Results | null; title?: string }) {
   const list = results ? results.variants : job.variants;
-  const pending = results ? 0 : Math.max(0, job.total - job.done);
+  const failed = job.status === "failed";
+  const pending = results || failed ? 0 : Math.max(0, job.total - job.done);
 
   return (
     <section>
       {title && <h3 className="font-display text-2xl font-bold mb-3">{title}</h3>}
-      {!results && (
+      {!results && !failed && (
         <div className="mb-4" aria-live="polite">
           <p className="text-2xl mb-2">Generez variantele: <b>{job.done}</b> din {job.total}</p>
           <div className="h-4 w-full overflow-hidden rounded-full bg-line">
