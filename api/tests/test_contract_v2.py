@@ -35,3 +35,15 @@ def test_score_v2_keywords_keep_invariants():
     assert b["caption"] == 13 and total == sum(b.values())
     total, b, _ = scoring.score(hook, 9, 10.0, "x", caption_points=99, video_score=0)
     assert b["caption"] == 20 and b["hook"] == round(0.30 * 48) and total == sum(b.values())
+
+
+def test_rubric_apply_sums_and_clamps():
+    from app import rubric
+    for w in (None, {"curiosity": 12, "emotion": 1, "address": 1, "brevity": 5, "fit": 1},
+              {"curiosity": 0, "emotion": 0, "address": 0, "brevity": 0, "fit": 0}):
+        nw = rubric.normalize_weights(w)
+        assert sum(nw.values()) == 20 and min(nw.values()) >= 1
+        for fr in ({}, {k: 1.0 for k in rubric.KEYS}, {k: 7 for k in rubric.KEYS}, {"curiosity": 0.5}):
+            crit, total = rubric.apply(fr, w)
+            assert total == sum(c["points"] for c in crit) <= 20
+            assert all(0 <= c["points"] <= c["max"] for c in crit)

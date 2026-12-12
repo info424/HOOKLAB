@@ -116,7 +116,8 @@ export type TrackVideo = {
   filmstrip_url: string;     // horizontal jpg sprite
   filmstrip_frames: number;
   activity: number[];        // EXACTLY 400 values in [0, 1]
-  segments: VideoSegment[];  // EXACTLY 3, sorted by score desc
+  segments: VideoSegment[];  // EXACTLY 3, always ordered v1, v2, v3 (stable ids; v1 = best at proposal,
+                             // never re-sorted after a drag, so v1 stays paired with h1 and regions keep identity)
 };
 
 export type ModelInfo = {

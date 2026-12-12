@@ -45,7 +45,8 @@ class TrackVideo(BaseModel):
     filmstrip_url: str
     filmstrip_frames: int
     activity: list[float]         # exactly 400 values in [0, 1]
-    segments: list[VideoSegment]  # exactly 3, sorted by score desc
+    segments: list[VideoSegment]  # exactly 3, always ordered v1, v2, v3 (stable ids; v1 = best at proposal,
+                                  # never re-sorted after a user edit, so v1 stays paired with h1)
 
 
 class Track(BaseModel):

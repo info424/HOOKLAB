@@ -14,7 +14,7 @@ DATA.mkdir(exist_ok=True)
 CACHE = ROOT / "cache" / "demo"
 BASE = os.getenv("PUBLIC_BASE_URL", "http://localhost:8000").rstrip("/")
 
-INTERNAL_KEYS = ("beats", "notes")
+INTERNAL_KEYS = ("beats", "notes", "facts")  # facts: v2 per-variant re-score inputs
 
 
 def track_dir(tid):

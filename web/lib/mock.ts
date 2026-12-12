@@ -177,7 +177,7 @@ export function mockSetSegments(edits: SegmentEdit[]): Track {
     if (!e) return s;
     const score = Math.max(30, Math.min(95, Math.round(s.score - Math.abs((e.end_sec - e.start_sec) - 10) * 2)));
     return { ...s, start_sec: e.start_sec, end_sec: e.end_sec, score, breakdown: segBreakdown(score) };
-  }).sort((a, b) => b.score - a.score);
+  });  // stable order v1, v2, v3: never re-sort
   return { ...mockTrack, video: { ...mockVideo, segments } };
 }
 

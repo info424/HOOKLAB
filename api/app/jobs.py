@@ -115,7 +115,10 @@ def _run(jid, track, hook_ids):
                  "thumb_url": f"/media/{tid}/{path.with_suffix('.jpg').name}",
                  "duration_sec": round(float(length), 2), "caption": c["caption"], "post_text": c["post_text"],
                  "hashtags": [h.lstrip("#") for h in c["hashtags"]][:5], "score": total,
-                 "score_breakdown": br, "reason": reason}
+                 "score_breakdown": br, "reason": reason,
+                 # v2: internal facts for re-scoring without re-rendering (stripped by store.with_urls).
+                 "facts": {"n_cuts": int(n_cuts), "length": round(float(length), 2), "hook_offset": 0.0,
+                           "hook_score": int(hook.get("score", 0) or 0)}}
             with LOCK:
                 job["variants"].append(store.with_urls(v))
                 job["done"] += 1

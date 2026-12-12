@@ -182,7 +182,7 @@ export type SegmentBreakdown = {
 };
 
 export type VideoSegment = {
-  segment_id: string;   // "v1" | "v2" | "v3"; v1 se împerechează cu h1 etc.
+  segment_id: string;   // "v1" | "v2" | "v3", stabil; v1 se împerechează cu h1 etc.
   start_sec: number;
   end_sec: number;      // end_sec - start_sec între 5 și 15
   score: number;        // întreg 0–100 == suma din breakdown
@@ -197,7 +197,8 @@ export type TrackVideo = {
   filmstrip_url: string;  // URL absolut, jpg sprite cu cadre pe orizontală
   filmstrip_frames: number;
   activity: number[];     // EXACT 400 valori între 0 și 1
-  segments: VideoSegment[]; // EXACT 3, sortate după score descrescător
+  segments: VideoSegment[]; // EXACT 3, mereu în ordinea v1, v2, v3 (id-uri stabile). La propunere v1 e cel mai bun;
+                            // după ce utilizatorul trage o regiune, ordinea și id-urile NU se schimbă (v1 rămâne pereche cu h1).
 };
 
 // Track primește opțional: video?: TrackVideo | null
