@@ -11,11 +11,16 @@ export default function WinnerPanel({ results }: { results: Results }) {
   const s = results.summary;
   const [copied, setCopied] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [failedUrl, setFailedUrl] = useState<string | null>(null);
   if (!w) return null;
 
   const postText = `${w.post_text} ${w.hashtags.map((h) => "#" + h).join(" ")}`;
   const copy = async () => { if (await copyText(postText)) { setCopied(true); setTimeout(() => setCopied(false), 2000); } };
-  const download = async () => { setSaving(true); await downloadFile(w.video_url, `hooklab-${w.variant_id}.mp4`); setSaving(false); };
+  const download = async () => {
+    setSaving(true); setFailedUrl(null);
+    if (!(await downloadFile(w.video_url, `hooklab-${w.variant_id}.mp4`))) setFailedUrl(w.video_url);
+    setSaving(false);
+  };
 
   return (
     <section id="winner" className="pop-in scroll-mt-4 mb-8 grid gap-6 rounded-2xl bg-panel p-4 sm:p-6
@@ -44,7 +49,7 @@ export default function WinnerPanel({ results }: { results: Results }) {
         <div className="mt-6 grid grid-cols-3 gap-3 text-center">
           <Stat value={String(s.variants_generated)} label="variante" />
           <Stat value={`${Math.round(s.generation_sec)} s`} label="generare" />
-          <Stat value={`~${s.manual_hours_saved} h`} label="montaj economisit (estimare)" />
+          <Stat value={`~${s.manual_hours_saved.toLocaleString("ro-RO")} h`} label="montaj economisit (estimare)" />
         </div>
 
         <div className="mt-6 flex flex-wrap gap-3">
@@ -56,6 +61,12 @@ export default function WinnerPanel({ results }: { results: Results }) {
             {copied ? "Copiat ✓" : "Copiază textul postării"}
           </button>
         </div>
+        {failedUrl === w.video_url && (
+          <p role="alert" className="mt-3 text-lg">
+            Descărcarea nu a mers.{" "}
+            <a href={w.video_url} target="_blank" rel="noopener" className="text-hi underline">Deschide clipul</a> și salvează-l de acolo.
+          </p>
+        )}
         <p className="mt-3 text-lg text-mute break-words">{postText}</p>
       </div>
     </section>

@@ -1,8 +1,13 @@
 import type { Track, Job, Results } from "./types";
 import { mockTrack, mockStart, mockJob, mockResults } from "./mock";
 
-const BASE = (process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000").replace(/\/$/, "");
+const BASE = (process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000").replace(/\/+$/, "");
 export const MOCK = process.env.NEXT_PUBLIC_USE_MOCK === "1";
+
+// Keeps the HTTP status, so polling can tell "job is gone" (404) from a network blip.
+export class ApiRequestError extends Error {
+  constructor(message: string, readonly status: number) { super(message); }
+}
 
 async function req<T>(path: string, init?: RequestInit): Promise<T> {
   let r: Response;
@@ -12,7 +17,8 @@ async function req<T>(path: string, init?: RequestInit): Promise<T> {
     throw new Error("Nu pot contacta serverul. Verifică conexiunea sau folosește piesa demo.");
   }
   const body = await r.json().catch(() => null);
-  if (!r.ok) throw new Error(body?.error?.message ?? `Eroare ${r.status}`);
+  if (!r.ok) throw new ApiRequestError(body?.error?.message ?? `Eroare ${r.status}`, r.status);
+  if (!body) throw new ApiRequestError("Răspuns invalid de la server.", r.status);
   return body as T;
 }
 const wait = (ms: number) => new Promise((res) => setTimeout(res, ms));
@@ -44,7 +50,8 @@ export async function startVariants(id: string, hookIds?: string[]): Promise<Job
 
 export async function getJob(jobId: string): Promise<Job> {
   if (MOCK) return mockJob();
-  return req<Job>(`/api/jobs/${jobId}`);
+  // A hung request must not stall the polling loop.
+  return req<Job>(`/api/jobs/${jobId}`, { signal: AbortSignal.timeout(10_000) });
 }
 
 export async function getResults(id: string): Promise<Results> {

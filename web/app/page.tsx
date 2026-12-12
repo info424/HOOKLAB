@@ -10,6 +10,9 @@ import WinnerPanel from "@/components/WinnerPanel";
 
 type Stage = "upload" | "hooks" | "variants";
 
+const MAX_UPLOAD = 20 * 1024 * 1024;  // same limit as the backend
+const MAX_POLL_FAILS = 30;            // consecutive failed polls (at least 30 s) before giving up
+
 export default function Home() {
   const [stage, setStage] = useState<Stage>("upload");
   const [track, setTrack] = useState<Track | null>(null);
@@ -17,11 +20,12 @@ export default function Home() {
   const [results, setResults] = useState<Results | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const timer = useRef<ReturnType<typeof setInterval> | null>(null);
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const pollId = useRef(0);                 // ignores poll responses that arrive after stopPoll
   const runId = useRef(0);                  // ignores responses that arrive after "New track"
   const wave = useRef<HookWaveformHandle>(null);
 
-  const stopPoll = () => { if (timer.current) clearInterval(timer.current); timer.current = null; };
+  const stopPoll = () => { pollId.current++; if (timer.current) clearTimeout(timer.current); timer.current = null; };
 
   async function run(fn: (id: number) => Promise<void>) {
     const id = runId.current;
@@ -45,6 +49,7 @@ export default function Home() {
   };
 
   const onUpload = (f: File, notes: string) => run(async (id) => {
+    if (f.size > MAX_UPLOAD) throw new Error("Fișierul are peste 20 MB.");
     const t = await api.uploadTrack(f, f.name.replace(/\.[^.]+$/, ""), notes);
     if (id === runId.current) { setTrack(t); setStage("hooks"); }
   });
@@ -69,20 +74,36 @@ export default function Home() {
     else poll(j.job_id, id);
   });
 
+  // One request at a time: the next poll is scheduled only after the previous one answered.
   function poll(jobId: string, id: number) {
     stopPoll();
-    timer.current = setInterval(async () => {
+    const mine = pollId.current;
+    let fails = 0;
+    const next = () => { timer.current = setTimeout(tick, 1000); };
+    const tick = async () => {
+      let j: Job;
       try {
-        const j = await api.getJob(jobId);
-        if (id !== runId.current) return stopPoll();
-        setJob(j);
-        if (j.status === "done" || j.status === "failed") {
-          stopPoll();
-          if (j.status === "done") await loadResults(j.track_id, id);
-          else setError(failText(j.error));
-        }
-      } catch { /* a network blip doesn't stop polling */ }
-    }, 1000);
+        j = await api.getJob(jobId);
+        fails = 0;
+      } catch (e) {
+        if (mine !== pollId.current) return;
+        // Jobs live in the server's memory: after a restart the id is gone for good (404).
+        const lost = e instanceof api.ApiRequestError && e.status === 404;
+        if (!lost && ++fails < MAX_POLL_FAILS) return next();  // a network blip doesn't stop polling
+        setJob((prev) => prev && { ...prev, status: "failed" });
+        setError(lost ? "Serverul a pierdut generarea. Încearcă din nou sau folosește piesa demo." : (e as Error).message);
+        return;
+      }
+      if (mine !== pollId.current) return;
+      setJob(j);
+      if (j.status === "failed") setError(failText(j.error));
+      else if (j.status !== "done") next();
+      else {
+        try { await loadResults(j.track_id, id); }
+        catch (e) { if (id === runId.current) setError((e as Error).message); }
+      }
+    };
+    next();
   }
 
   const reset = useCallback(() => {
@@ -135,6 +156,12 @@ export default function Home() {
         <div role="alert" className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl bg-red-700 px-4 py-3 text-xl">
           <span>{error}</span>
           <span className="flex flex-wrap gap-3">
+            {job?.status === "done" && !results && (
+              <button onClick={() => run((id) => loadResults(job.track_id, id))} disabled={busy}
+                className="rounded-lg bg-white/90 px-4 py-1 font-bold text-black">
+                Reîncarcă rezultatele
+              </button>
+            )}
             {failed && track && (
               <button onClick={onGenerate} disabled={busy} className="rounded-lg bg-white/90 px-4 py-1 font-bold text-black">
                 Încearcă din nou <kbd className="border-black/40">G</kbd>
