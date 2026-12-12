@@ -5,6 +5,12 @@ One ffmpeg pass decodes the upload once and writes three outputs:
 - a small H.264 proxy (+faststart, no audio) used for playback and for rendering clips,
 - a filmstrip sprite (FILMSTRIP_FRAMES frames side by side, 90 px high).
 
+Landscape (and square) uploads become vertical 9:16 clips by a CENTER CROP (render() crops the proxy).
+So for them the proxy keeps enough height for a sharp crop (see analyze_video), and the features are
+computed on the center 9:16 crop of each frame: segment scores describe what the clip will show, not the
+sides that get cut away. The filmstrip stays the full frame (the UI draws the crop guide). Portrait
+sources are handled as before.
+
 Features are kept per second (motion, scene cuts, sharpness, brightness) in video.json, so scoring a
 region the user drags is a pure array slice (score_segment), which is instant.
 
@@ -30,6 +36,7 @@ SEG_MIN, SEG_MAX = 5.0, 15.0
 ACTIVITY_POINTS = 400
 FILMSTRIP_FRAMES = 20
 FILMSTRIP_H = 90
+LAND_MIN_H = 1080            # landscape proxy height floor (when the source has it): crop >= ~608 px wide
 PROBE_TIMEOUT = 20
 FFMPEG_TIMEOUT = 150
 MAX = {"motion": 35, "change": 25, "quality": 20, "opening": 20}
@@ -55,7 +62,12 @@ class BadVideo(Exception):
 
 
 def probe(path):
-    """Duration (s) of a readable video, or BadVideo."""
+    """Duration (s) of a readable video, or BadVideo.
+
+    The duration is the VIDEO stream's, not the container's (format.duration is the longest stream: a
+    file with 8 s of picture and 30 s of audio would otherwise get segments with no picture). Falls back
+    to format.duration only when the video stream carries none (some mkv/webm). analyze_video clamps it
+    again to the frames actually decoded."""
     try:
         r = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration:stream=codec_type,duration",
                             "-of", "json", str(path)], capture_output=True, text=True, timeout=PROBE_TIMEOUT)
@@ -69,16 +81,20 @@ def probe(path):
     if not video:
         raise BadVideo("Fișierul nu conține o pistă video.")
     try:
-        dur = float((info.get("format") or {}).get("duration") or video[0].get("duration") or 0)
+        dur = float(video[0].get("duration") or (info.get("format") or {}).get("duration") or 0)
     except ValueError:
         dur = 0.0
     if not dur or not math.isfinite(dur):
         raise BadVideo("Nu pot afla durata video-ului.")
+    _check_length(dur)
+    return dur
+
+
+def _check_length(dur):
     if dur < MIN_SEC:
         raise BadVideo("Video-ul e prea scurt: are nevoie de cel puțin 5 secunde.")
     if dur > MAX_SEC:
         raise BadVideo("Video-ul e prea lung: maximum 180 de secunde (3 minute).")
-    return dur
 
 
 def _laplacian_var(f):
@@ -89,7 +105,12 @@ def _laplacian_var(f):
 def analyze_video(path, out_dir, proxy_short=720, crf=28):
     """Analyse `path`, write the proxy, filmstrip and video.json into out_dir. Returns the features.
 
-    proxy_short: the proxy's short side in px (720 live; the frozen demo uses a smaller one).
+    proxy_short: portrait sources: the proxy's short side (width) in px, as before (720 live; the frozen
+    demo uses a smaller one). Landscape/square sources (iw >= ih) are center-cropped to 9:16 when rendered,
+    so their proxy is sized by HEIGHT: height = min(source height, max(LAND_MIN_H, proxy_short * 16/9)),
+    width proportional. proxy_short is then the wanted crop width (720 -> 1280 px high), never less than
+    ~608 px (LAND_MIN_H = 1080) when the source allows. A 1920x1080 source gets a 1920x1080 proxy (crop
+    607x1080, upscaled 1.19x to 720x1280) instead of 1280x720 (crop 405x720, upscaled 1.78x).
     Files get a random token in their name so a re-upload never hits a stale browser cache.
     Outputs are written under temporary names and only renamed on success.
     """
@@ -99,9 +120,13 @@ def analyze_video(path, out_dir, proxy_short=720, crf=28):
     proxy, strip = f"video-{token}.mp4", f"filmstrip-{token}.jpg"
     tmp_proxy, tmp_strip = out_dir / f".tmp-{proxy}", out_dir / f".tmp-{strip}"
     short = int(proxy_short) // 2 * 2
+    land_h = max(LAND_MIN_H, int(round(short * 16 / 9))) // 2 * 2
+    # expressions (not ffprobe's width/height) so rotated phone footage is judged after autorotation
     graph = (f"[0:v]split=3[a][b][c];"
-             f"[a]fps={RATE},scale={FW}:{FH},format=gray[g];"
-             f"[b]fps=30,scale='if(gt(iw,ih),-2,{short})':'if(gt(iw,ih),{short},-2)',setsar=1,format=yuv420p[p];"
+             # analysis on what the clip shows: the center 9:16 crop for landscape, the full frame otherwise
+             f"[a]fps={RATE},crop='if(gte(iw,ih),min(iw,ih*9/16),iw)':ih,scale={FW}:{FH},format=gray[g];"
+             f"[b]fps=30,scale='if(gte(iw,ih),-2,{short})':'if(gte(iw,ih),trunc(min(ih,{land_h})/2)*2,-2)',"
+             f"setsar=1,format=yuv420p[p];"
              f"[c]fps={FILMSTRIP_FRAMES}/{dur:.3f},scale=-2:{FILMSTRIP_H},tile={FILMSTRIP_FRAMES}x1[f]")
     cmd = ["ffmpeg", "-y", "-nostdin", "-loglevel", "error", "-i", str(path), "-filter_complex", graph,
            "-map", "[p]", "-an", "-c:v", "libx264", "-preset", "veryfast", "-crf", str(crf), "-g", "30",
@@ -116,6 +141,9 @@ def analyze_video(path, out_dir, proxy_short=720, crf=28):
         n = len(r.stdout) // (FW * FH)
         if r.returncode != 0 or n < 2 or not tmp_proxy.exists() or not tmp_strip.exists():
             raise BadVideo("Nu pot decoda video-ul. Încearcă un fișier mp4 sau mov.")
+        # never past the decoded picture (a stream duration can be off; the frames are the truth)
+        dur = min(dur, n / RATE)
+        _check_length(dur)
         frames = np.frombuffer(r.stdout[:n * FW * FH], dtype=np.uint8).reshape(n, FH, FW).astype(np.float32) / 255
         feats = _features(frames, dur)
         tmp_proxy.rename(out_dir / proxy)
@@ -215,34 +243,83 @@ def _window(duration):
     return float(min(SEG_MAX, max(SEG_MIN, min(10.0, duration / 3))))
 
 
+def _starts(duration, win):
+    last = max(0.0, duration - win)
+    return sorted(set([round(float(s), 2) for s in np.arange(0, last + 1e-6, 0.5)] + [round(last, 2)]))
+
+
+def _best_disjoint_triple(scored, gap):
+    """Indices (a, b, c) into `scored` (sorted by start) with starts >= gap apart and the highest total
+    score, or None. O(n log n): suffix maxima of the best later window and of the best later pair."""
+    st = [s for s, _ in scored]
+    sc = [x["score"] for _, x in scored]
+    n = len(st)
+    nxt = [int(np.searchsorted(st, st[i] + gap - 1e-6)) for i in range(n)]
+    best1 = [None] * (n + 1)                     # best1[j]: (score, idx) of the best window at index >= j
+    for j in range(n - 1, -1, -1):
+        cand = (sc[j], -j)
+        best1[j] = cand if best1[j + 1] is None or cand > best1[j + 1] else best1[j + 1]
+    best2 = [None] * (n + 1)                     # best2[j]: best pair (b, c) with b at index >= j
+    for j in range(n - 1, -1, -1):
+        c = best1[nxt[j]] if nxt[j] < n else None
+        cand = (sc[j] + c[0], -j, c[1]) if c else None
+        best2[j] = max((x for x in (cand, best2[j + 1]) if x is not None), default=None)
+    best = None
+    for i in range(n):
+        p = best2[nxt[i]] if nxt[i] < n else None
+        if p:
+            cand = (sc[i] + p[0], -i, p[1], p[2])
+            best = max(best, cand) if best else cand
+    return None if best is None else (-best[1], -best[2], -best[3])
+
+
 def pick_segments(features, duration):
     """Exactly 3 segments, 5-15 s each, inside the video, ordered v1, v2, v3 with v1 the best.
-    Greedy top 3 without overlap (as hooks._pick); if the video is too short for that, overlap is allowed."""
+
+    1. Greedy top 3 without overlap with the proposed window (as hooks._pick).
+    2. If greedy gets stuck (short videos: an early pick blocks the rest), the best non-overlapping triple
+       (exact search), trying windows from the proposed length down to 5 s; the triple with the highest
+       total wins. An 18 s video gets 3 disjoint windows of 5-6 s this way.
+    3. Only when 3 disjoint windows of >= 5 s cannot fit (video under 15 s): overlap is allowed, but the
+       spacing rule is relaxed in steps (win/2, win/4, 0) rather than dropped."""
     win = min(_window(duration), duration)
-    last = max(0.0, duration - win)
-    starts = sorted(set([round(float(s), 2) for s in np.arange(0, last + 1e-6, 0.5)] + [round(last, 2)]))
-    scored = [(s, score_segment(features, s, s + win)) for s in starts]
+    scored = [(s, score_segment(features, s, s + win)) for s in _starts(duration, win)]
     order = sorted(range(len(scored)), key=lambda i: (-scored[i][1]["score"], scored[i][0]))
-    picked = []
-    for i in order:
-        if all(abs(scored[i][0] - scored[j][0]) >= win for j in picked):
-            picked.append(i)
-        if len(picked) == 3:
-            break
-    for i in order:                                     # fallback: best remaining windows, overlapping
-        if len(picked) == 3:
-            break
-        if i not in picked:
-            picked.append(i)
-    while len(picked) < 3:                              # very short video: repeat the best window
-        picked.append(order[0])
-    picked.sort(key=lambda i: (-scored[i][1]["score"], scored[i][0]))
-    out = []
-    for k, i in enumerate(picked, 1):
-        s, sc = scored[i]
-        out.append({"segment_id": f"v{k}", "start_sec": round(s, 2), "end_sec": round(min(duration, s + win), 2),
-                    **sc})
-    return out
+
+    def greedy(gap):
+        picked = []
+        for i in order:
+            if all(abs(scored[i][0] - scored[j][0]) >= gap - 1e-6 for j in picked):
+                picked.append(i)
+            if len(picked) == 3:
+                break
+        return picked
+
+    picked = greedy(win)
+    chosen = [(scored[i][0], win, scored[i][1]) for i in picked]
+    if len(picked) < 3:
+        best = None
+        widths = [win] + [w for w in np.arange(math.floor(win * 2) / 2, SEG_MIN - 1e-6, -0.5) if w < win - 1e-6]
+        for w in (float(w) for w in widths if 3 * w <= duration + 1e-6):
+            sc_w = scored if w == win else [(s, score_segment(features, s, s + w)) for s in _starts(duration, w)]
+            t = _best_disjoint_triple(sc_w, w)
+            if t:
+                total = sum(sc_w[i][1]["score"] for i in t)
+                if best is None or total > best[0]:
+                    best = (total, [(sc_w[i][0], w, sc_w[i][1]) for i in t])
+        if best:
+            chosen = best[1]
+        else:
+            for gap in (win / 2, win / 4, 0.0):
+                picked = greedy(gap)
+                if len(picked) == 3:
+                    break
+            while len(picked) < 3:                      # very short video: repeat the best window
+                picked.append(order[0])
+            chosen = [(scored[i][0], win, scored[i][1]) for i in picked]
+    chosen.sort(key=lambda c: (-c[2]["score"], c[0]))
+    return [{"segment_id": f"v{k}", "start_sec": round(s, 2), "end_sec": round(min(duration, s + w), 2), **sc}
+            for k, (s, w, sc) in enumerate(chosen, 1)]
 
 
 def track_video(tid, features):
