@@ -18,7 +18,7 @@ export default function VariantCard({ v, winner, rank }: { v: Variant; winner: b
   };
 
   return (
-    <figure className={`relative overflow-hidden rounded-xl bg-panel ${winner ? "ring-4 ring-hi" : ""}`}>
+    <figure className={`fx-lift relative overflow-hidden rounded-xl bg-panel ${winner ? "ring-4 ring-hi" : ""}`}>
       {winner && (
         <span className="fx-badge absolute left-2 top-2 z-10 rounded-md bg-hi px-2 py-0.5 text-base font-bold text-black">CÂȘTIGĂTOARE</span>
       )}

@@ -21,14 +21,14 @@ export default function UploadPanel({ busy, onUpload, onDemo }:
         className={`flex min-h-[28dvh] cursor-pointer flex-col items-center justify-center gap-3 rounded-2xl border-4 border-dashed p-8 text-center transition-colors
           ${over ? "border-hi bg-hi/5" : "border-line hover:border-mute"} ${busy ? "cursor-wait" : ""}`}>
         {busy ? (
-          <span className="flex items-center gap-4 text-2xl sm:text-3xl">
+          <span className="fx-fade flex items-center gap-4 text-2xl sm:text-3xl">
             <span className="size-6 animate-spin rounded-full border-4 border-hi border-t-transparent" />
             Caut hook-urile…
           </span>
         ) : (
           <>
-            <span className="text-2xl sm:text-3xl font-semibold">Trage piesa aici sau apasă ca s-o alegi</span>
-            <span className="text-lg text-mute">MP3 sau WAV, maxim 20 MB</span>
+            <span className="fx-fade text-2xl sm:text-3xl font-semibold">Trage piesa aici sau apasă ca s-o alegi</span>
+            <span className="fx-fade text-lg text-mute">MP3 sau WAV, maxim 20 MB</span>
           </>
         )}
         <input type="file" accept="audio/mpeg,audio/wav,.mp3,.wav" className="sr-only" disabled={busy}

@@ -88,6 +88,23 @@ kbd {
 /* Ranks appear while the cards settle into score order. */
 .fx-badge { animation: fx-fade 160ms var(--ease-out) 120ms backwards; }
 
+/* Tactile feedback on the clickable cards: a slight lift on hover, a small press while held.
+   Transform-only; the hook card's WAAPI press (lib/motion.ts springEase) stacks on top of it. */
+.fx-lift { transition: transform 160ms var(--ease-out), background-color 150ms var(--ease-out), color 150ms var(--ease-out); }
+.fx-lift:hover { transform: translateY(-0.15rem); }
+.fx-lift:active { transform: scale(0.985); transition-duration: 80ms; }
+
+/* Stage swaps (upload <-> hooks) crossfade through the View Transitions API where the browser has
+   it. page.tsx only calls startViewTransition when motion is allowed, so reduced motion stays an
+   instant cut. The 220 ms crossfade sits in the quiet band; normal blending keeps the dark theme
+   from brightening where the two snapshots overlap. */
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation-duration: 220ms;
+  animation-timing-function: var(--ease-out);
+  mix-blend-mode: normal;
+}
+
 /* The winner, the one orchestrated moment, settled in under 0.5 s: the clip rises out of the
    grid (lib/motion.ts), the text fades in, the score lands, the bars fill, then the 3 numbers. */
 .fx-col { animation: fx-fade 200ms var(--ease-out) 40ms backwards; }
@@ -106,4 +123,6 @@ kbd {
   .fx-quiet, .fx-fade, .fx-drop, .fx-wave > div, .fx-hooks > *, .fx-gen,
   .fx-badge, .fx-col, .fx-land, .fx-bars .fx-fill, .fx-stats > * { animation: none; }
   .fx-next, .fx-wave ::part(region) { transition: none; }
+  .fx-lift { transition: none; }
+  .fx-lift:hover, .fx-lift:active { transform: none; }
 }

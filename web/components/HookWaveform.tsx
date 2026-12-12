@@ -161,7 +161,7 @@ const HookWaveform = forwardRef<HookWaveformHandle, Props>(function HookWaveform
       <div ref={cards} className="fx-hooks mt-4 grid grid-cols-1 sm:grid-cols-3 gap-3 sm:gap-4">
         {track.hooks.map((h, i) => (
           <button key={h.hook_id} onClick={() => play(h.hook_id)} aria-pressed={active === h.hook_id}
-            className={`rounded-xl p-4 text-left transition-colors
+            className={`fx-lift rounded-xl p-4 text-left
               ${active === h.hook_id ? "bg-hi text-black" : "bg-panel hover:bg-[#222]"}`}>
             <span className="flex items-center justify-between">
               <span className="font-display text-[clamp(2rem,3.2vw,3.4rem)] font-bold leading-none">{h.score}</span>

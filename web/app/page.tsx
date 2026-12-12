@@ -28,6 +28,15 @@ export default function Home() {
 
   const stopPoll = () => { pollId.current++; if (timer.current) clearTimeout(timer.current); timer.current = null; };
 
+  // Stage swaps that have no exit of their own (upload <-> hooks, "Piesă nouă") crossfade through
+  // the View Transitions API where the browser has it; elsewhere (and under reduced motion) it is
+  // the instant cut of before. The Generate flow keeps its own orchestrated exit instead.
+  const swap = useCallback((fn: () => void) => {
+    const d = document as Document & { startViewTransition?: (cb: () => void) => unknown };
+    if (!calm() && typeof d.startViewTransition === "function") d.startViewTransition(fn);
+    else fn();
+  }, []);
+
   async function run(fn: (id: number) => Promise<void>) {
     const id = runId.current;
     setBusy(true); setError(null);
@@ -52,7 +61,7 @@ export default function Home() {
   const onUpload = (f: File, notes: string) => run(async (id) => {
     if (f.size > MAX_UPLOAD) throw new Error("Fișierul are peste 20 MB.");
     const t = await api.uploadTrack(f, f.name.replace(/\.[^.]+$/, ""), notes);
-    if (id === runId.current) { setTrack(t); setStage("hooks"); }
+    if (id === runId.current) swap(() => { setTrack(t); setStage("hooks"); });
   });
   const onDemo = () => {
     if (stage !== "upload") { runId.current++; stopPoll(); wave.current?.stop(); setJob(null); setResults(null); }
@@ -60,7 +69,7 @@ export default function Home() {
   };
   const loadDemo = () => run(async (id) => {
     const t = await api.getTrack("demo");
-    if (id === runId.current) { setTrack(t); setStage("hooks"); }
+    if (id === runId.current) swap(() => { setTrack(t); setStage("hooks"); });
   });
   const failed = job?.status === "failed";
   const onGenerate = () => run(async (id) => {
@@ -109,8 +118,10 @@ export default function Home() {
 
   const reset = useCallback(() => {
     runId.current++; stopPoll(); wave.current?.stop();
-    setStage("upload"); setTrack(null); setJob(null); setResults(null); setError(null); setBusy(false);
-  }, []);
+    swap(() => {
+      setStage("upload"); setTrack(null); setJob(null); setResults(null); setError(null); setBusy(false);
+    });
+  }, [swap]);
 
   useEffect(() => () => stopPoll(), []);
 
