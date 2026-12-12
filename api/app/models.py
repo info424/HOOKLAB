@@ -9,7 +9,8 @@ from pydantic import BaseModel
 VariantStyle = Literal["lyric", "punch", "pov"]
 JobStatus = Literal["queued", "running", "done", "failed"]
 ErrorCode = Literal["BAD_AUDIO", "TOO_LARGE", "NOT_FOUND", "NOT_READY", "PIPELINE_FAILED",
-                    "BAD_VIDEO", "BAD_CSV"]  # last two: v2
+                    "BAD_VIDEO", "BAD_CSV",  # v2
+                    "BAD_INPUT"]             # Wrapped
 
 
 class Hook(BaseModel):
@@ -114,6 +115,7 @@ class Job(BaseModel):
     total: int
     variants: list[Variant]
     error: str | None
+    wrapped_id: str | None = None  # Wrapped jobs only
 
 
 class Summary(BaseModel):
@@ -148,3 +150,70 @@ class ErrorBody(BaseModel):
 
 class ApiError(BaseModel):
     error: ErrorBody
+
+
+# --- Beach Please Wrapped (CONTRACT.md "Beach Please Wrapped") ---
+class FestivalSet(BaseModel):
+    set_id: str
+    day: str
+    stage: str
+    artist: str        # text only, never artist images
+    start: str         # "23:30"
+    end: str           # "01:00" (may run past midnight)
+    duration_min: int
+
+
+class Lineup(BaseModel):
+    festival: str
+    edition: str
+    sets: list[FestivalSet]
+
+
+class WrappedRequest(BaseModel):
+    nickname: str
+    set_ids: list[str]
+    track_id: str = "demo"
+    hook_id: str | None = None
+
+
+class WrappedStats(BaseModel):
+    sets_seen: int
+    nights: int
+    minutes_live: int
+    top_stage: str
+    latest_end: str
+    top_day: str
+
+
+class WrappedSlide(BaseModel):
+    kind: Literal["count", "hours", "stage", "persona"]
+    big: str
+    line: str
+    color: str
+
+
+class WrappedPersona(BaseModel):
+    name: str
+    line: str
+
+
+class WrappedHook(BaseModel):
+    track_id: str
+    hook_id: str
+    start_sec: float
+    end_sec: float
+
+
+class Wrapped(BaseModel):
+    wrapped_id: str
+    nickname: str
+    stats: WrappedStats
+    persona: WrappedPersona
+    slides: list[WrappedSlide]   # exactly 4
+    video_url: str
+    thumb_url: str
+    duration_sec: float
+    share_text: str
+    hashtags: list[str]          # no "#", max 5
+    hook: WrappedHook
+    ai_label: str

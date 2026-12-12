@@ -1,7 +1,7 @@
 // lib/mock.ts — same shape as the real API. 3 sample clips reused for 9 variants.
 import type {
   Track, Job, Results, Variant, VariantStyle, ScoreBreakdown,
-  CaptionAnalysis, CaptionCriterion, TrackVideo, VideoSegment, ModelInfo, SegmentEdit,
+  CaptionAnalysis, CaptionCriterion, TrackVideo, VideoSegment, ModelInfo, SegmentEdit, AiStatus, AiTestResult,
 } from "./types";
 
 // v2 caption rubric (CONTRACT.md "v2 additions"). Declared first: makeVariants uses it at load time.
@@ -201,4 +201,17 @@ export function mockRescore(): Results {
     return { ...v, score_breakdown: sb, score, score_default: base };
   });
   return { ...makeResults(vs, 48.3), model };
+}
+
+// v2 T: hidden AI test panel. Mock mode has no server, so it reports "no AI key" like a keyless backend.
+export function mockAiStatus(): AiStatus {
+  return { provider: "template", model: null, scoring: "rules", last: null };
+}
+export function mockAiTest(caption: string): AiTestResult {
+  const a = captionAnalysis(12, false);
+  return {
+    ok: false, provider: "template", model: null, caption, latency_ms: null, ai: null,
+    rules: { points: a.criteria.reduce((n, c) => n + c.points, 0), criteria: a.criteria, reason: a.reason },
+    message: "Date mock: fără server, deci fără apel AI.",
+  };
 }

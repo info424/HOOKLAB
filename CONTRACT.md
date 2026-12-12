@@ -218,3 +218,69 @@ Template CSV (antet, ordinea nu contează; `,` sau `;`; zecimale cu `.` sau `,`)
 obligatorii `variant_id, caption_text, duration_sec, views, avg_watch_seconds, completion_rate`;
 opționale `platform, posted_at, checked_at, likes, comments, shares, saves, skip_3s_rate, cuts_per_sec,
 retention_points` (`"0:100;3:72;6:51"`).
+
+---
+
+## Beach Please Wrapped (additive only, approved 2026-12-12)
+
+Nothing above changes. `Job` gains an optional `wrapped_id`; the error codes gain `BAD_INPUT`.
+`wrapped_id = "demo"` always exists, served from `cache/demo/wrapped.json`, like `track_id = "demo"`.
+
+| Metodă | Cale | Trimite | Primește |
+| --- | --- | --- | --- |
+| GET | `/api/wrapped/lineup` | nimic | `200 Lineup` |
+| POST | `/api/wrapped` | JSON `WrappedRequest` | `202 Job` cu `wrapped_id`, `total: 1` (sau un job deja `done` pentru demo / sub încărcare mare) |
+| GET | `/api/jobs/{job_id}` | nimic, poll la 1 s | `200 Job` (existent) |
+| GET | `/api/wrapped/{wrapped_id}` | nimic | `200 Wrapped`, sau `409 NOT_READY`, sau `404 NOT_FOUND` |
+
+`POST /api/wrapped` cu mai puțin de 3 sau peste 12 `set_ids`, un `set_id` necunoscut, sau un nickname de altă lungime
+decât 2–20 caractere / cu `@` / cu cifre de telefon → `400 BAD_INPUT`.
+
+```
+export type FestivalSet = {
+  set_id: string;        // "d1-main-1"
+  day: string;           // "Vineri" | "Sâmbătă" | "Duminică"
+  stage: string;         // "Main Stage" | "Beach Stage" | "Arena"
+  artist: string;        // doar text; fără poze cu artiști în UI
+  start: string;         // "23:30" (ora locală, poate trece de miezul nopții)
+  end: string;           // "01:00"
+  duration_min: number;
+};
+export type Lineup = { festival: string; edition: string; sets: FestivalSet[] };   // edition conține "date de test"
+
+export type WrappedRequest = {
+  nickname: string;      // 2–20 caractere, fără email / telefon
+  set_ids: string[];     // min 3, max 12
+  track_id: string;      // "demo"
+  hook_id?: string;      // implicit hook-ul câștigător (h1)
+};
+
+export type WrappedStats = {
+  sets_seen: number; nights: number;
+  minutes_live: number;  // suma duratelor
+  top_stage: string; latest_end: string; top_day: string;
+};
+
+export type WrappedSlide = {
+  kind: "count" | "hours" | "stage" | "persona";
+  big: string; line: string;
+  color: string;         // hex, fundalul slide-ului
+};
+
+export type Wrapped = {
+  wrapped_id: string;    // "w_3f9a1c" sau "demo"
+  nickname: string;
+  stats: WrappedStats;
+  persona: { name: string; line: string };
+  slides: WrappedSlide[];                     // EXACT 4
+  video_url: string;     // mp4 720x1280, 15 s, H.264 + AAC, sunetul din hook
+  thumb_url: string;     // jpg 360x640
+  duration_sec: number;
+  share_text: string;
+  hashtags: string[];    // fără "#", max 5
+  hook: { track_id: string; hook_id: string; start_sec: number; end_sec: number };
+  ai_label: string;      // "Generat cu AI · HOOKLAB"
+};
+
+// Job primește opțional: wrapped_id?: string
+```

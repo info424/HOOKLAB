@@ -1,8 +1,9 @@
-import type { Track, Job, Results, ModelInfo, SegmentEdit } from "./types";
+import type { Track, Job, Results, ModelInfo, SegmentEdit, AiStatus, AiTestResult } from "./types";
 import {
   mockTrack, mockStart, mockJob, mockResults,
   mockEditCaption, mockTrackWithVideo, mockSetSegments,
   mockGetModel, mockSetModel, mockResetModel, mockRescore,
+  mockAiStatus, mockAiTest,
 } from "./mock";
 
 const BASE = (process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000").replace(/\/+$/, "");
@@ -109,4 +110,44 @@ export async function resetModel(): Promise<ModelInfo> {
 export async function rescore(trackId: string): Promise<Results> {
   if (MOCK) { await wait(200); return mockRescore(); }
   return req<Results>(`/api/tracks/${trackId}/rescore`, { method: "POST" });
+}
+
+// v2 T: hidden AI test panel (key A)
+export async function getAiStatus(): Promise<AiStatus> {
+  if (MOCK) return mockAiStatus();
+  return req<AiStatus>("/api/ai");
+}
+
+export async function runAiTest(caption: string): Promise<AiTestResult> {
+  if (MOCK) { await wait(700); return mockAiTest(caption); }
+  return req<AiTestResult>("/api/ai/test", {
+    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ caption }),
+  });
+}
+
+// ---- Beach Please Wrapped (CONTRACT.md "Beach Please Wrapped") ----
+import type { Lineup, Wrapped, WrappedRequest } from "./types";
+import { mockLineup, mockWrapped, mockCreateWrapped, mockWrappedJob } from "./mockWrapped";
+
+export async function getLineup(): Promise<Lineup> {
+  if (MOCK) { await wait(300); return mockLineup; }
+  return req<Lineup>("/api/wrapped/lineup");
+}
+
+export async function createWrapped(body: WrappedRequest): Promise<Job> {
+  if (MOCK) { await wait(400); return mockCreateWrapped(body); }
+  return req<Job>("/api/wrapped", {
+    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
+  });
+}
+
+// Wrapped jobs are polled on the same /api/jobs route; in mock mode they have their own fake progress.
+export async function getWrappedJob(jobId: string): Promise<Job> {
+  if (MOCK) { await wait(700); return mockWrappedJob(); }
+  return req<Job>(`/api/jobs/${jobId}`, { signal: AbortSignal.timeout(10_000) });
+}
+
+export async function getWrapped(id: string): Promise<Wrapped> {
+  if (MOCK) { await wait(300); return mockWrapped; }
+  return req<Wrapped>(`/api/wrapped/${id}`);
 }

@@ -57,6 +57,7 @@ export type Job = {
   total: number;        // 9 = 3 hooks x 3 styles
   variants: Variant[];  // finished so far, in completion order
   error: string | null;
+  wrapped_id?: string;  // Wrapped jobs only
 };
 
 export type Results = {
@@ -129,3 +130,70 @@ export type ModelInfo = {
 };
 
 export type SegmentEdit = { segment_id: string; start_sec: number; end_sec: number };
+
+// ---- v2 T: hidden AI test panel (key A). GET /api/ai and POST /api/ai/test ----
+export type AiSide = { points: number; criteria: CaptionCriterion[]; reason: string };
+
+export type AiStatus = {
+  provider: "gemini" | "claude" | "template";
+  model: string | null;
+  scoring: "ai" | "rules";      // who scores captions on this server right now
+  last: { ok: boolean; latency_ms: number | null; message: string } | null;
+};
+
+export type AiTestResult = {
+  ok: boolean;                  // true = the AI answered with a valid score
+  provider: AiStatus["provider"];
+  model: string | null;
+  caption: string;
+  latency_ms: number | null;
+  ai: AiSide | null;
+  rules: AiSide;                // the rules score for the same text, always present
+  message: string;
+};
+
+// ---- Beach Please Wrapped (CONTRACT.md "Beach Please Wrapped") ----
+export type FestivalSet = {
+  set_id: string;        // "d1-main-1"
+  day: string;           // "Vineri" | "Sâmbătă" | "Duminică"
+  stage: string;         // "Main Stage" | "Beach Stage" | "Arena"
+  artist: string;        // text only; no artist photos in the UI
+  start: string;         // "23:30"
+  end: string;           // "01:00" (may run past midnight)
+  duration_min: number;
+};
+export type Lineup = { festival: string; edition: string; sets: FestivalSet[] };
+
+export type WrappedRequest = {
+  nickname: string;      // 2–20 chars, no email / phone
+  set_ids: string[];     // min 3, max 12
+  track_id: string;      // "demo"
+  hook_id?: string;      // defaults to the winning hook (h1)
+};
+
+export type WrappedStats = {
+  sets_seen: number; nights: number;
+  minutes_live: number;  // sum of durations
+  top_stage: string; latest_end: string; top_day: string;
+};
+
+export type WrappedSlide = {
+  kind: "count" | "hours" | "stage" | "persona";
+  big: string; line: string;
+  color: string;         // hex, slide background
+};
+
+export type Wrapped = {
+  wrapped_id: string;    // "w_3f9a1c" or "demo"
+  nickname: string;
+  stats: WrappedStats;
+  persona: { name: string; line: string };
+  slides: WrappedSlide[];                     // EXACTLY 4
+  video_url: string;     // mp4 720x1280, 15 s, H.264 + AAC, audio from the hook
+  thumb_url: string;     // jpg 360x640
+  duration_sec: number;
+  share_text: string;
+  hashtags: string[];    // no "#", max 5
+  hook: { track_id: string; hook_id: string; start_sec: number; end_sec: number };
+  ai_label: string;      // "Generat cu AI · HOOKLAB"
+};
