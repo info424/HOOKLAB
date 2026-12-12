@@ -117,6 +117,8 @@ def _sanitize(items, hook_ids):
         if key[0] not in hook_ids or key[1] not in STYLES or key in got:
             continue
         caption = _clean_caption(it.get("caption", ""))
+        if key[1] == "pov":   # models sometimes drop the colon: "POV asculți..." -> "POV: asculți..."
+            caption = re.sub(r"^POV\b[\s:\-–—]*", "POV: ", caption, flags=re.IGNORECASE)
         post_text = _clean_text(it.get("post_text", ""))[:300].strip()
         hashtags = _clean_hashtags(it.get("hashtags"))
         if not caption or not post_text or not hashtags:

@@ -114,3 +114,14 @@ def test_env_file_loader(tmp_path, monkeypatch):
     assert os.environ["HOOKLAB_TEST_B"] == "from-env"   # real env wins over .env
     assert "EMPTY" not in os.environ
     monkeypatch.delenv("HOOKLAB_TEST_A")
+
+
+def test_pov_caption_gets_colon(monkeypatch, gemini_key):
+    items = good_items()
+    for it in items:
+        if it["style"] == "pov":
+            it["caption"] = "pov asculți piesa în mașină"
+    fake_post(monkeypatch, FakeResp(200, gemini_body(items)))
+    out = captions.make(TRACK, HOOKS)
+    assert all(i["caption"].startswith("POV: asculți") for i in out if i["style"] == "pov")
+    assert all(not i["caption"].startswith("POV") for i in out if i["style"] != "pov")
