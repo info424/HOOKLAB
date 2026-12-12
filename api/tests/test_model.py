@@ -53,12 +53,12 @@ def rows(n, seed=1):
 def test_default_reproduces_demo_scores():
     t, r = store.load("demo", "track.json"), store.load("demo", "results.json")
     hooks = {h["hook_id"]: h for h in t["hooks"]}
-    for v in r["variants"]:
-        h = hooks[v["hook_id"]]
-        n = len(variants.cut_points(t["beats"], h["start_sec"], v["duration_sec"],
-                                    variants.STYLES[v["style"]]["every"])) - 1
+    for v in r["variants"]:   # the v2 demo stores its re-score inputs in facts
+        f, h = v["facts"], hooks[v["hook_id"]]
+        cap = sum(c["points"] for c in v["caption_analysis"]["criteria"])
         for m in (None, model.DEFAULT, model.default_params()):
-            total, b, reason = scoring.score(h, n, v["duration_sec"], v["caption"], model=m)
+            total, b, reason = scoring.score(h, f["n_cuts"], f["length"], v["caption"], f["hook_offset"],
+                                             caption_points=cap, model=m, video_score=f.get("video_score"))
             assert (total, b, reason) == (v["score"], v["score_breakdown"], v["reason"])
 
 

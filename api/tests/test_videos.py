@@ -279,7 +279,7 @@ def test_demo_track_has_video(tmp_store):
     assert v["video_url"].startswith(f"{store.BASE}/media/demo/video-")
     assert len(v["activity"]) == 400 and all(0 <= x <= 1 for x in v["activity"])
     check_segments(v["segments"], v["duration_sec"])
-    assert 50 <= v["duration_sec"] <= 70
+    assert 15 <= v["duration_sec"] <= 20   # 18 s of the approved concert clip (scripts/make_concert_demo.py)
     for k in ("video_url", "filmstrip_url"):
         name = v[k].rsplit("/", 1)[-1]
         assert (REAL_CACHE / name).is_file()

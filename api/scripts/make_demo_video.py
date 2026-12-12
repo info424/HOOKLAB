@@ -1,4 +1,6 @@
-"""Build the demo track's video from the team's b-roll and freeze it into cache/demo.
+"""SUPERSEDED for the frozen demo by scripts/make_concert_demo.py (user decision 2026-12-12); kept for reference.
+
+Build the demo track's video from the team's b-roll and freeze it into cache/demo.
 
 Run from api/:  .venv/bin/python scripts/make_demo_video.py
 

@@ -9,8 +9,10 @@ def test_v1_demo_still_valid_without_v2_fields():
     r = store.load("demo", "results.json")
     assert models.Track(**t).track_id == "demo"  # the demo now carries a v2 video (agent B); still validates
     res = models.Results(**r)
-    assert res.model is None
-    assert all(v.caption_analysis is None for v in res.variants)
+    assert res.model is None                      # the frozen demo starts on the default model
+    for v in res.variants:                        # v2 demo: rubric caption scores, consistent with the part
+        assert v.caption_analysis is not None
+        assert sum(c.points for c in v.caption_analysis.criteria) == v.score_breakdown.caption
 
 
 def test_v2_shapes_validate():
