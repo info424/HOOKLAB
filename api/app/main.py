@@ -1,10 +1,14 @@
 """HOOKLAB API. Routes are added step by step; see CONTRACT.md for the full surface."""
 import json
+import logging
 import os
 import re
 import shutil
 import subprocess
+import threading
+import time
 import uuid
+from pathlib import Path
 
 import soundfile as sf
 
@@ -16,7 +20,7 @@ from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
-from . import hooks, jobs, store
+from . import captions, hooks, jobs, scoring, store, variants
 
 app = FastAPI(title="HOOKLAB")
 app.add_middleware(
@@ -164,9 +168,116 @@ def _todo():
 
 
 # --- v2 block A: caption edit (agent A) ---
+_EDIT_LOCK = threading.Lock()  # one caption edit at a time: renders overwrite files and results.json
+
+
+def _ensure_wav(d):
+    """variants.render reads track.wav; the frozen demo ships only audio.mp3, so rebuild it once."""
+    wav = d / "track.wav"
+    if not wav.exists() and (d / "audio.mp3").exists():
+        subprocess.run(["ffmpeg", "-y", "-nostdin", "-loglevel", "error", "-i", str(d / "audio.mp3"),
+                        "-ac", "1", "-ar", "22050", str(wav)], check=True, capture_output=True, timeout=60)
+    return wav.exists()
+
+
+def _rerender(d, hook, beats, style, caption):
+    """Render into a temp folder, then swap the files in, so a failed render keeps the old clip intact.
+    Returns (video_name, n_cuts, length) or None if the clip could not be re-rendered."""
+    if not beats or not hook or not _ensure_wav(d):
+        return None
+    tmp = d / f".edit-{uuid.uuid4().hex[:6]}"
+    tmp.mkdir()
+    try:
+        (tmp / "track.wav").symlink_to(d / "track.wav")
+        path, n_cuts, length = variants.render(tmp, hook, beats, style, caption)
+        os.replace(path, d / path.name)
+        os.replace(path.with_suffix(".jpg"), d / path.with_suffix(".jpg").name)
+        return path.name, int(n_cuts), float(length)
+    except Exception:
+        logging.getLogger("hooklab.main").exception("caption edit: re-render failed")
+        return None
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+def _edit(tid, vid, caption):
+    """Blocking part of the caption edit (scoring call + ffmpeg). Returns Results or an error response."""
+    with _EDIT_LOCK:
+        track = store.load(tid, "track.json")
+        res = store.load(tid, "results.json")
+        if jobs.running(tid) or not res or not res.get("variants"):
+            return err(409, "NOT_READY", "Variantele nu sunt gata.")
+        vs = res["variants"]
+        v = next((x for x in vs if x.get("variant_id") == vid), None)
+        if v is None:
+            return err(404, "NOT_FOUND", "Variantă inexistentă.")
+        hooks_by_id = {h["hook_id"]: h for h in track.get("hooks") or []}
+        hook = hooks_by_id.get(v.get("hook_id"))
+        # Score the edited caption, plus any older variant that has no rubric yet (frozen demo from v1),
+        # so every caption in the list is on the same 20-point rubric. One batch, one LLM call at most.
+        todo = [v] + [x for x in vs if x is not v and not x.get("caption_analysis")]
+        scored = captions.score_captions([{"caption": caption if x is v else x.get("caption", ""),
+                                           "hook": hooks_by_id.get(x.get("hook_id"))} for x in todo])
+        for x, (fracs, why, source) in zip(todo, scored):
+            ca, cap_total = captions.analysis(fracs, why, source, edited=x is v or bool(
+                (x.get("caption_analysis") or {}).get("edited")))
+            facts = x.setdefault("facts", {})
+            facts.update({"caption_fracs": fracs, "caption_source": source})
+            x["caption_analysis"] = ca
+            if x is not v:   # caption unchanged: only the caption part moves, other parts stay as stored
+                br = dict(x["score_breakdown"], caption=cap_total)
+                x["score_breakdown"], x["score"] = br, sum(br.values())
+                continue
+            x["caption"] = caption
+            facts.setdefault("hook_offset", 0.0)
+            if hook:
+                facts["hook_score"] = int(hook.get("score", 0) or 0)
+            done = _rerender(store.track_dir(tid), hook, track.get("beats"), x.get("style"), caption)
+            if done:
+                name, n_cuts, length = done
+                facts.update({"n_cuts": n_cuts, "length": round(length, 2)})
+                bust = f"?v={int(time.time() * 1000)}"   # same file name: make browsers reload it
+                x["video_url"] = f"/media/{tid}/{name}{bust}"
+                x["thumb_url"] = f"/media/{tid}/{Path(name).with_suffix('.jpg').name}{bust}"
+                x["duration_sec"] = round(length, 2)
+            if done or ("n_cuts" in facts and "length" in facts):
+                total, br, reason = scoring.score(  # C: pass the active model here
+                    hook or {"score": facts.get("hook_score", 0)}, facts["n_cuts"], facts["length"], caption,
+                    facts["hook_offset"], caption_points=cap_total, model=None)
+            else:   # no facts and no render: keep the stored parts, swap only the caption part
+                br = dict(x["score_breakdown"], caption=cap_total)
+                total, reason = sum(br.values()), x.get("reason", "")
+            if not done:
+                reason = (reason + " Clipul nu a putut fi re-randat: video-ul arată încă textul vechi.").strip()
+            x["score"], x["score_breakdown"], x["reason"] = total, br, reason
+        vs.sort(key=jobs.sort_key(track))
+        res["winner_variant_id"] = vs[0]["variant_id"]
+        res["explanation"] = scoring.explain(vs[0], vs[1:])
+        summary = res.setdefault("summary", {})
+        summary["best_score"] = vs[0]["score"]
+        summary["avg_score"] = round(sum(x["score"] for x in vs) / len(vs))
+        store.save(tid, "results.json", res)   # data/<tid>/ only; cache/demo is never written
+        return store.with_urls(res)
+
+
 @app.patch("/api/tracks/{tid}/variants/{vid}")
 async def edit_caption(tid: str, vid: str, request: Request):
-    return _todo()
+    if not TRACK_ID.match(tid) or not store.load(tid, "track.json"):
+        return err(404, "NOT_FOUND", "Track inexistent.")
+    bad = err(400, "PIPELINE_FAILED", "Textul trebuie să aibă între 1 și 120 de caractere.")
+    try:
+        body = json.loads(await request.body() or b"null")
+    except ValueError:
+        return bad
+    raw = body.get("caption") if isinstance(body, dict) else None
+    if not isinstance(raw, str):
+        return bad
+    caption = captions.clean_user_caption(raw)
+    if not caption or len(caption) > captions.MAX_USER_CAPTION:
+        return bad
+    if jobs.running(tid):
+        return err(409, "NOT_READY", "Variantele se generează încă.")
+    return await run_in_threadpool(_edit, tid, vid, caption)
 # --- end block A ---
 
 
