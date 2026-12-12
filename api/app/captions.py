@@ -53,11 +53,16 @@ BASE_TAGS = ["muzicaromaneasca", "fyp", "newmusic"]
 LABEL_TAGS = {"Refren": "refren", "Drop": "drop", "Vers puternic": "vers"}
 
 MAX_CAPTION_WORDS = 8
-# Words a cut caption must not end on (prepositions, conjunctions, articles, clitics).
-DANGLING = {"de", "din", "pe", "în", "la", "cu", "să", "te", "că", "și", "a", "un", "o", "care", "pentru", "mai",
-            "dar", "ca", "ce", "sau", "ori", "prin", "spre", "după", "până", "fără", "despre", "al", "ai", "ale",
-            "lui", "îți", "ți", "îmi", "mi", "se", "își", "ne", "vă", "când", "dacă", "cum", "unde", "iar", "tot",
-            "prea", "foarte", "într", "într-un", "într-o", "unei", "unui", "cel", "cea", "cei", "le", "îl", "o-n"}
+HARD_CAPTION_WORDS = 10   # a slightly longer model answer is kept whole; beyond this it is shortened
+# Words a Romanian phrase can't end on (prepositions, conjunctions, articles, clitics, short verbs):
+# after shortening, trailing ones are dropped so the text burned on the clip never stops mid-phrase.
+DANGLING = {
+    "a", "ai", "al", "ale", "am", "ar", "atât", "au", "așa", "ca", "care", "ce", "cea", "cei", "cel",
+    "chiar", "cu", "cum", "când", "cât", "că", "dacă", "dar", "de", "despre", "deși", "din", "doar", "după",
+    "e", "este", "ești", "fiindcă", "foarte", "fără", "i", "iar", "l", "la", "le", "lui", "m", "mai", "mi",
+    "mă", "n", "ne", "nu", "o", "o-n", "ori", "pe", "pentru", "prea", "prin", "până", "s", "sau", "se",
+    "spre", "sub", "sunt", "să", "te", "tot", "un", "unde", "unei", "unui", "va", "vei", "voi", "vor", "vă",
+    "îi", "îl", "îmi", "în", "într", "într-o", "într-un", "își", "îți", "și", "ți"}
 
 
 def _unique(seq):
@@ -98,16 +103,23 @@ def _clean_text(text):
 
 
 def _clean_caption(text):
+    """Model caption -> clean text. Up to HARD_CAPTION_WORDS it is kept whole (long lines lose points on
+    brevity instead). Longer text is shortened at a natural break, never in the middle of a phrase."""
     text = _clean_text(text).strip("\"'„”“«» ")
     words = text.split()
-    if len(words) > MAX_CAPTION_WORDS:
-        # Cut to MAX words, then drop words that leave the phrase hanging ("... dai play din", "... ca să te"),
-        # keeping at least 3 words, so a caption burned on a clip never ends mid-phrase.
-        words = words[:MAX_CAPTION_WORDS]
-        while len(words) > 3 and words[-1].lower().strip(",;:-–— ") in DANGLING:
-            words.pop()
-        text = " ".join(words).rstrip(",;:-–— ")
-    return text
+    if len(words) <= HARD_CAPTION_WORDS:
+        return text.rstrip(",;:-–— ")
+    head = words[:HARD_CAPTION_WORDS]
+    cut = None
+    for i in range(len(head) - 1, 2, -1):          # last punctuation break that leaves at least 3 words
+        if head[i - 1][-1] in ",;.!?…":
+            cut = head[:i]
+            break
+    if cut is None:
+        cut = head[:MAX_CAPTION_WORDS]
+    while len(cut) > 3 and re.sub(r"[^\w-]", "", cut[-1].lower()).split("-")[-1] in DANGLING:
+        cut.pop()
+    return " ".join(cut).rstrip(",;:-–— ")
 
 
 def _clean_hashtags(tags):
@@ -219,8 +231,10 @@ def make(track, hook_ids):
             "Scrii texte pentru clipuri TikTok/Reels de 9–15 secunde care promovează o piesă nouă.\n"
             f"Piesa: {track['title']}, {track['bpm']} BPM. Note de la artist: {track.get('notes') or 'fără'}.\n"
             f"Hook-uri: {json.dumps([{k: h.get(k) for k in ('hook_id', 'label', 'start_sec')} for h in hooks], ensure_ascii=False)}\n"
-            "Pentru FIECARE hook și FIECARE stil (lyric, punch, pov) dă un obiect cu: caption (3–8 cuvinte, o propoziție completă care nu se "
-            "termină în prepoziție sau conjuncție; nu depăși 8 cuvinte, în română cu diacritice, fără emoji, fără #, pe un singur rând, textul ars pe video), "
+            "Pentru FIECARE hook și FIECARE stil (lyric, punch, pov) dă un obiect cu: caption (3–8 cuvinte "
+            "în total, iar la pov „POV:” se numără ca un cuvânt; o frază completă, cu sens de sine stătătoare, "
+            "care nu rămâne neterminată și nu se termină în prepoziție sau conjuncție; în română cu diacritice, "
+            "fără emoji, fără #, pe un singur rând, textul ars pe video), "
             "post_text (o propoziție în română), hashtags (max 5, fără #). "
             "Textele pentru hook-uri diferite trebuie să fie diferite. "
             f"Stiluri: {json.dumps(STYLE_HINT, ensure_ascii=False)}. "
