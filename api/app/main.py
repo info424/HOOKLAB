@@ -21,7 +21,7 @@ from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
-from . import captions, hooks, jobs, model, rubric, scoring, store, variants, videos
+from . import captions, hooks, jobs, model, rubric, scoring, store, variants, videos, wrapped
 
 app = FastAPI(title="HOOKLAB")
 store.install_demo()  # cache/demo -> data/demo on startup
@@ -670,3 +670,38 @@ async def ai_test(request: Request):
         return bad
     return await run_in_threadpool(_ai_test, caption)
 # --- end block T ---
+
+
+# --- Wrapped block ---
+# Beach Please Wrapped (CONTRACT.md "Beach Please Wrapped"). Request bodies and nicknames are never logged.
+store.install_wrapped_personas()  # cache/wrapped_personas -> data/wrapped_personas (load-protection videos)
+
+
+@app.get("/api/wrapped/lineup")
+def wrapped_lineup():
+    return wrapped.lineup()
+
+
+@app.post("/api/wrapped", status_code=202)
+async def create_wrapped(request: Request):
+    try:
+        body = json.loads(await request.body() or b"null")
+    except (ValueError, UnicodeDecodeError):
+        body = None
+    req, msg = await run_in_threadpool(wrapped.validate, body)
+    if msg:
+        return err(400, "BAD_INPUT", msg)
+    return await run_in_threadpool(jobs.start_wrapped, req)
+
+
+@app.get("/api/wrapped/{wid}")
+def get_wrapped(wid: str):
+    if not wrapped.WRAPPED_ID.match(wid):
+        return err(404, "NOT_FOUND", "Wrapped inexistent.")
+    doc = store.load(wid, "wrapped.json")
+    if doc:
+        return store.with_urls(doc)
+    if jobs.wrapped_running(wid):
+        return err(409, "NOT_READY", "Wrapped-ul nu este gata încă.")
+    return err(404, "NOT_FOUND", "Wrapped inexistent.")
+# --- end Wrapped block ---
