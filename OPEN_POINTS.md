@@ -28,8 +28,8 @@ Live API: `https://api-production-9910be19.up.railway.app` (Railway, project `ho
    `NEXT_PUBLIC_USE_MOCK=0`, then redeploy (these variables are read at build time). If the
    production domain isn't exactly `https://hooklab.vercel.app`, Daniel must add the real domain to
    `CORS_ORIGINS` on Railway. Branch previews `hooklab-*.vercel.app` are already allowed.
-6. **Hook times are rounded down in the UI (David).** 12.98 s shows as "0:12", although Andrei
-   calls it 0:13. Cosmetic; round to the nearest second if there's time.
+6. **Hook times in the UI: fixed 2026-12-12.** Times now round to the nearest second (12.98 s shows as
+   0:13, matching Andrei's timestamps).
 7. **Fallbacks if things break on stage:** the "Folosește piesa demo" button, then the API on
    Daniel's laptop through `cloudflared` (`./dev.sh`, then `cloudflared tunnel --url http://localhost:8000`,
    see `api/DEPLOY.md`), then Andrei's recorded backup video.
