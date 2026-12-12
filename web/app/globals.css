@@ -1,0 +1,48 @@
+@import "tailwindcss";
+
+@theme inline {
+  --color-ink: #0a0a0a;
+  --color-panel: #161616;
+  --color-line: #2a2a2a;
+  --color-hi: #ffe600;
+  --color-mute: #a3a3a3;
+  --font-sans: var(--font-body);
+  --font-display: var(--font-display);
+}
+
+/* Fluid root size: every rem in the UI scales with the screen.
+   ~16px on phones, ~19px on a 1536px-wide stage laptop at 125%, ~24px on 4K. */
+html {
+  font-size: clamp(16px, 0.55vw + 11px, 24px);
+  background: var(--color-ink);
+  color: #fff;
+  color-scheme: dark;
+}
+
+body {
+  font-family: var(--font-body), system-ui, sans-serif;
+}
+
+:focus-visible {
+  outline: 3px solid var(--color-hi);
+  outline-offset: 3px;
+}
+
+kbd {
+  font-family: inherit;
+  font-size: 0.75em;
+  padding: 0.05em 0.4em;
+  border: 1px solid #555;
+  border-radius: 0.3em;
+  opacity: 0.7;
+}
+
+@keyframes pop-in {
+  from { opacity: 0; transform: translateY(0.6rem) scale(0.97); }
+  to   { opacity: 1; transform: none; }
+}
+.pop-in { animation: pop-in 0.35s ease-out both; }
+
+@media (prefers-reduced-motion: reduce) {
+  .pop-in { animation: none; }
+}

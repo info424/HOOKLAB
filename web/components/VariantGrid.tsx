@@ -1,0 +1,32 @@
+import type { Job, Results } from "@/lib/types";
+import VariantCard from "./VariantCard";
+
+export default function VariantGrid({ job, results, title }:
+  { job: Job; results: Results | null; title?: string }) {
+  const list = results ? results.variants : job.variants;
+  const pending = results ? 0 : Math.max(0, job.total - job.done);
+
+  return (
+    <section>
+      {title && <h3 className="font-display text-2xl font-bold mb-3">{title}</h3>}
+      {!results && (
+        <div className="mb-4" aria-live="polite">
+          <p className="text-2xl mb-2">Generating variants: <b>{job.done}</b> of {job.total}</p>
+          <div className="h-4 w-full overflow-hidden rounded-full bg-line">
+            <div className="h-4 rounded-full bg-hi transition-[width] duration-700" style={{ width: `${job.progress * 100}%` }} />
+          </div>
+        </div>
+      )}
+      {/* auto-fill: as many 9:16 cards per row as the screen fits, never tiny */}
+      <div className="grid gap-3 sm:gap-4 grid-cols-[repeat(auto-fill,minmax(min(42vw,11rem),1fr))]">
+        {list.map((v, i) => (
+          <VariantCard key={v.variant_id} v={v} rank={results ? i + 1 : undefined}
+                       winner={v.variant_id === results?.winner_variant_id} />
+        ))}
+        {Array.from({ length: pending }, (_, i) => (
+          <div key={`p${i}`} className="aspect-[9/16] animate-pulse rounded-xl bg-panel" />
+        ))}
+      </div>
+    </section>
+  );
+}

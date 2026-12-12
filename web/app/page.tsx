@@ -1,0 +1,144 @@
+"use client";
+// ONE screen, three states: upload -> hooks -> variants. No routing, no state library.
+import { useCallback, useEffect, useRef, useState } from "react";
+import type { Track, Job, Results } from "@/lib/types";
+import * as api from "@/lib/api";
+import UploadPanel from "@/components/UploadPanel";
+import HookWaveform, { type HookWaveformHandle } from "@/components/HookWaveform";
+import VariantGrid from "@/components/VariantGrid";
+import WinnerPanel from "@/components/WinnerPanel";
+
+type Stage = "upload" | "hooks" | "variants";
+
+export default function Home() {
+  const [stage, setStage] = useState<Stage>("upload");
+  const [track, setTrack] = useState<Track | null>(null);
+  const [job, setJob] = useState<Job | null>(null);
+  const [results, setResults] = useState<Results | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const timer = useRef<ReturnType<typeof setInterval> | null>(null);
+  const runId = useRef(0);                  // ignores responses that arrive after "New track"
+  const wave = useRef<HookWaveformHandle>(null);
+
+  const stopPoll = () => { if (timer.current) clearInterval(timer.current); timer.current = null; };
+
+  async function run(fn: (id: number) => Promise<void>) {
+    const id = runId.current;
+    setBusy(true); setError(null);
+    try { await fn(id); } catch (e) { if (id === runId.current) setError((e as Error).message); }
+    finally { if (id === runId.current) setBusy(false); }
+  }
+
+  // Results can briefly 409 NOT_READY right after the job flips to done: retry a few times.
+  async function loadResults(trackId: string, id: number) {
+    for (let i = 0; i < 5; i++) {
+      try { const r = await api.getResults(trackId); if (id === runId.current) setResults(r); return; }
+      catch (e) { if (i === 4) throw e; await new Promise((res) => setTimeout(res, 600)); }
+    }
+  }
+
+  const onUpload = (f: File, notes: string) => run(async (id) => {
+    const t = await api.uploadTrack(f, f.name.replace(/\.[^.]+$/, ""), notes);
+    if (id === runId.current) { setTrack(t); setStage("hooks"); }
+  });
+  const onDemo = () => run(async (id) => {
+    const t = await api.getTrack("demo");
+    if (id === runId.current) { setTrack(t); setStage("hooks"); }
+  });
+  const onGenerate = () => run(async (id) => {
+    if (!track) return;
+    wave.current?.stop();
+    stopPoll();
+    const j = await api.startVariants(track.track_id);
+    if (id !== runId.current) return;
+    setJob(j); setResults(null); setStage("variants");
+    if (j.status === "done") await loadResults(j.track_id, id);
+    else if (j.status === "failed") setError(j.error ?? "Generation failed.");
+    else poll(j.job_id, id);
+  });
+
+  function poll(jobId: string, id: number) {
+    stopPoll();
+    timer.current = setInterval(async () => {
+      try {
+        const j = await api.getJob(jobId);
+        if (id !== runId.current) return stopPoll();
+        setJob(j);
+        if (j.status === "done" || j.status === "failed") {
+          stopPoll();
+          if (j.status === "done") await loadResults(j.track_id, id);
+          else setError(j.error ?? "Generation failed.");
+        }
+      } catch { /* a network blip doesn't stop polling */ }
+    }, 1000);
+  }
+
+  const reset = useCallback(() => {
+    runId.current++; stopPoll(); wave.current?.stop();
+    setStage("upload"); setTrack(null); setJob(null); setResults(null); setError(null); setBusy(false);
+  }, []);
+
+  useEffect(() => () => stopPoll(), []);
+
+  // The winner appears on top by itself (click 5): bring it into view when it lands.
+  useEffect(() => {
+    if (results) document.getElementById("winner")?.scrollIntoView({ behavior: "smooth", block: "start" });
+  }, [results]);
+
+  // Stage shortcuts for the operator: D demo, 1/2/3 hooks, G generate, N new track, Esc stop audio.
+  const keys = useRef({ stage, busy, onDemo, onGenerate, reset });
+  useEffect(() => { keys.current = { stage, busy, onDemo, onGenerate, reset }; });
+  useEffect(() => {
+    const h = (e: KeyboardEvent) => {
+      const t = e.target as HTMLElement;
+      if (e.metaKey || e.ctrlKey || e.altKey || t.closest("input, textarea")) return;
+      const k = keys.current;
+      if (e.key === "d" && k.stage === "upload" && !k.busy) k.onDemo();
+      else if (["1", "2", "3"].includes(e.key) && k.stage !== "upload") wave.current?.playHook(Number(e.key) - 1);
+      else if (e.key === "g" && k.stage === "hooks" && !k.busy) k.onGenerate();
+      else if (e.key === "n" && k.stage !== "upload") k.reset();
+      else if (e.key === "Escape") { wave.current?.stop(); document.querySelectorAll("video").forEach((v) => v.pause()); }
+    };
+    window.addEventListener("keydown", h);
+    return () => window.removeEventListener("keydown", h);
+  }, []);
+
+  return (
+    <main className="mx-auto w-full max-w-[min(100%,120rem)] px-4 py-4 sm:px-8 sm:py-6">
+      <header className="mb-6 flex items-center justify-between gap-4">
+        <button onClick={reset} className="font-display text-[clamp(1.8rem,3vw,3rem)] font-bold tracking-tight">
+          HOOK<span className="text-hi">LAB</span>
+        </button>
+        <div className="flex items-center gap-4">
+          {api.MOCK && <span className="hidden sm:inline rounded-md border border-line px-2 py-1 text-base text-mute whitespace-nowrap">mock data</span>}
+          {stage !== "upload" && (
+            <button className="whitespace-nowrap rounded-xl bg-line px-4 py-2 text-lg hover:bg-[#3a3a3a]" onClick={reset}>
+              New track <kbd>N</kbd>
+            </button>
+          )}
+        </div>
+      </header>
+
+      {error && (
+        <div role="alert" className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl bg-red-700 px-4 py-3 text-xl">
+          <span>{error}</span>
+          {stage === "upload" && (
+            <button onClick={onDemo} className="rounded-lg bg-white px-4 py-1 font-bold text-black">Use the demo track</button>
+          )}
+        </div>
+      )}
+
+      {stage === "upload" && <UploadPanel busy={busy} onUpload={onUpload} onDemo={onDemo} />}
+      {stage !== "upload" && track && (
+        <HookWaveform ref={wave} track={track} onGenerate={onGenerate} busy={busy} compact={stage === "variants"} />
+      )}
+      {stage === "variants" && job && (
+        <>
+          {results && <WinnerPanel results={results} />}
+          <VariantGrid job={job} results={results} />
+        </>
+      )}
+    </main>
+  );
+}

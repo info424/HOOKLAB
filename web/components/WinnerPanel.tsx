@@ -1,0 +1,72 @@
+"use client";
+import { useState } from "react";
+import type { Results } from "@/lib/types";
+import { STYLE_NAME } from "@/lib/labels";
+import { copyText, downloadFile } from "@/lib/download";
+
+const PARTS = [["hook", "Hook", 30], ["length", "Length", 25], ["cut_density", "Rhythm", 25], ["caption", "Text", 20]] as const;
+
+export default function WinnerPanel({ results }: { results: Results }) {
+  const w = results.variants.find((v) => v.variant_id === results.winner_variant_id) ?? results.variants[0];
+  const s = results.summary;
+  const [copied, setCopied] = useState(false);
+  const [saving, setSaving] = useState(false);
+  if (!w) return null;
+
+  const postText = `${w.post_text} ${w.hashtags.map((h) => "#" + h).join(" ")}`;
+  const copy = async () => { if (await copyText(postText)) { setCopied(true); setTimeout(() => setCopied(false), 2000); } };
+  const download = async () => { setSaving(true); await downloadFile(w.video_url, `hooklab-${w.variant_id}.mp4`); setSaving(false); };
+
+  return (
+    <section id="winner" className="pop-in scroll-mt-4 mb-8 grid gap-6 rounded-2xl bg-panel p-4 sm:p-6
+      grid-cols-1 md:grid-cols-[minmax(0,1fr)_minmax(0,2fr)] xl:grid-cols-[minmax(0,1fr)_minmax(0,3fr)]">
+      <video src={w.video_url} poster={w.thumb_url} controls playsInline
+             className="mx-auto aspect-[9/16] w-full max-w-sm max-h-[70dvh] rounded-xl bg-black object-cover" />
+      <div className="flex flex-col">
+        <p className="text-xl text-mute">Winning variant · {w.hook_id} · {STYLE_NAME[w.style] ?? w.style}</p>
+        <p className="font-display text-[clamp(4rem,8vw,8rem)] font-bold leading-none text-hi">
+          {w.score}<span className="text-[0.35em] text-mute"> /100</span>
+        </p>
+        <p className="mt-3 text-[clamp(1.15rem,1.6vw,1.7rem)] leading-snug">{results.explanation}</p>
+
+        <div className="mt-5 space-y-2">
+          {PARTS.map(([k, label, max]) => (
+            <div key={k} className="flex items-center gap-3 text-xl">
+              <span className="w-24 shrink-0">{label}</span>
+              <div className="h-5 flex-1 overflow-hidden rounded-full bg-line">
+                <div className="h-5 rounded-full bg-hi" style={{ width: `${Math.min(100, (w.score_breakdown[k] / max) * 100)}%` }} />
+              </div>
+              <span className="w-16 shrink-0 text-right tabular-nums">{w.score_breakdown[k]}/{max}</span>
+            </div>
+          ))}
+        </div>
+
+        <div className="mt-6 grid grid-cols-3 gap-3 text-center">
+          <Stat value={String(s.variants_generated)} label="variants" />
+          <Stat value={`${Math.round(s.generation_sec)} s`} label="to generate" />
+          <Stat value={`~${s.manual_hours_saved} h`} label="editing saved (est.)" />
+        </div>
+
+        <div className="mt-6 flex flex-wrap gap-3">
+          <button onClick={download} disabled={saving}
+            className="rounded-xl bg-hi px-6 py-3 text-xl font-bold text-black hover:brightness-110 disabled:opacity-60">
+            {saving ? "Downloading…" : "Download variant"}
+          </button>
+          <button onClick={copy} className="rounded-xl bg-line px-6 py-3 text-xl hover:bg-[#3a3a3a]">
+            {copied ? "Copied ✓" : "Copy post text"}
+          </button>
+        </div>
+        <p className="mt-3 text-lg text-mute break-words">{postText}</p>
+      </div>
+    </section>
+  );
+}
+
+function Stat({ value, label }: { value: string; label: string }) {
+  return (
+    <div className="rounded-xl bg-ink p-3">
+      <p className="font-display text-[clamp(2rem,3.6vw,3.6rem)] font-bold leading-none tabular-nums">{value}</p>
+      <p className="mt-1 text-base sm:text-lg text-mute">{label}</p>
+    </div>
+  );
+}
