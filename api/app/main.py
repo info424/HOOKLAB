@@ -16,7 +16,7 @@ from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
-from . import hooks, jobs, store
+from . import hooks, jobs, model, rubric, scoring, store, variants
 
 app = FastAPI(title="HOOKLAB")
 app.add_middleware(
@@ -183,22 +183,94 @@ async def set_segments(tid: str, request: Request):
 
 
 # --- v2 block C: scoring model (agent C) ---
+# The model is global state on a public demo backend: it is NEVER applied implicitly. GET results, jobs
+# and everything else keep default scoring; only POST /api/tracks/{tid}/rescore applies the active model.
+SAMPLE_CSV = store.ROOT / "assets" / "sample" / "hooklab-sample.csv"
+
+
 @app.get("/api/model")
 def get_model():
-    return _todo()
+    return model.load_model()[1]
 
 
 @app.post("/api/model")
 async def upload_model(file: UploadFile | None = File(None), sample: str = Form("")):
-    return _todo()
+    is_sample = sample.strip() == "1" and file is None
+    if is_sample:
+        raw = SAMPLE_CSV.read_bytes()
+    elif file is not None:
+        raw = await file.read(model.MAX_BYTES + 1)  # never read more than the limit
+        if len(raw) > model.MAX_BYTES:
+            return err(413, "TOO_LARGE", "Fișierul CSV are peste 1 MB.")
+    else:
+        return err(400, "BAD_CSV", "Trimite un fișier CSV sau alege datele exemplu.")
+    try:
+        params, info = model.fit(model.parse_csv(raw), sample=is_sample)
+    except model.CsvTooLarge as e:
+        return err(413, "TOO_LARGE", str(e))
+    except model.CsvError as e:
+        return err(400, "BAD_CSV", str(e))
+    model.save_model(params, info)
+    return info
 
 
 @app.delete("/api/model")
 def reset_model():
-    return _todo()
+    return model.reset_model()[1]
+
+
+def _facts(v, track):
+    """Stored re-score inputs, or derived ones for results frozen before v2 (no `facts`)."""
+    f = v.get("facts")
+    if f and "n_cuts" in f and "length" in f:
+        return f
+    hook = next((h for h in track.get("hooks", []) if h["hook_id"] == v.get("hook_id")), {})
+    length = float(v.get("duration_sec") or 0)
+    style = variants.STYLES.get(v.get("style"))
+    if track.get("beats") and hook and style and length > 0:  # same grid the renderer used
+        n_cuts = len(variants.cut_points(track["beats"], hook["start_sec"], length, style["every"])) - 1
+    else:  # no beats: assume a density inside the default band (1 cut per second)
+        n_cuts = max(1, round(length))
+    return {"n_cuts": int(n_cuts), "length": round(length, 2), "hook_offset": 0.0,
+            "hook_score": int(hook.get("score", 0) or 0)}
+
+
+def _rescore_variant(v, f, params):
+    cap_part = v.get("score_breakdown", {}).get("caption", 0)
+    criteria = None
+    if f.get("caption_fracs"):
+        criteria, cap_part = rubric.apply(f["caption_fracs"], params["caption_weights"])
+    total, br, reason = scoring.score({"score": f.get("hook_score", 0)}, f["n_cuts"], f["length"],
+                                      v.get("caption", ""), f.get("hook_offset", 0.0),
+                                      caption_points=cap_part, model=params, video_score=f.get("video_score"))
+    return total, br, reason, criteria
 
 
 @app.post("/api/tracks/{tid}/rescore")
 def rescore(tid: str):
-    return _todo()
+    t = store.load(tid, "track.json") if TRACK_ID.match(tid) else None
+    if not t:
+        return err(404, "NOT_FOUND", "Track inexistent.")
+    r = None if jobs.running(tid) else store.load(tid, "results.json")
+    if not r or not r.get("variants"):
+        return err(409, "NOT_READY", "Variantele nu sunt gata.")
+    params, info = model.load_model()
+    base = model.default_params()
+    for v in r["variants"]:
+        f = v["facts"] = _facts(v, t)
+        v["score_default"] = _rescore_variant(v, f, base)[0]
+        v["score"], v["score_breakdown"], v["reason"], criteria = _rescore_variant(v, f, params)
+        if criteria is not None and isinstance(v.get("caption_analysis"), dict):
+            v["caption_analysis"]["criteria"] = criteria  # source / edited / reason stay
+    rank = {h["hook_id"]: i for i, h in enumerate(t["hooks"])}
+    vs = r["variants"]
+    vs.sort(key=lambda v: (-v["score"], rank.get(v.get("hook_id"), 99),
+                           jobs.STYLES.index(v["style"]) if v.get("style") in jobs.STYLES else 99))
+    r["winner_variant_id"] = vs[0]["variant_id"]
+    r["explanation"] = scoring.explain(vs[0], vs[1:])
+    r.setdefault("summary", {}).update(best_score=vs[0]["score"],
+                                       avg_score=round(sum(v["score"] for v in vs) / len(vs)))
+    r["model"] = info
+    store.save(tid, "results.json", r)  # data/<tid> only; cache/demo is never written
+    return store.with_urls(r)
 # --- end block C ---
