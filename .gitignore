@@ -1,0 +1,31 @@
+# secrets
+.env
+.env.*
+!.env.example
+
+# python
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# api runtime output (cache/demo IS committed)
+api/data/
+
+# web
+node_modules/
+web/.next/
+web/.vercel/
+.vercel/
+
+# claude: personal settings stay local
+.claude/settings.local.json
+
+# os
+.DS_Store
+
+# openly licensed test songs (never committed, never demo)
+api/assets/dev/
+
+# agent worktrees
+.claude/worktrees/
