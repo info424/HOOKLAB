@@ -162,7 +162,7 @@ export function mockEditCaption(variantId: string, caption: string): Results {
     const cap = Math.min(20, 8 + Math.min(caption.split(/\s+/).filter(Boolean).length, 6) * 2);
     const sb = { ...v.score_breakdown, caption: cap };
     const score = sb.hook + sb.length + sb.cut_density + sb.caption;
-    return { ...v, caption, score_breakdown: sb, score, caption_analysis: captionAnalysis(cap, true) };
+    return { ...v, caption, score_breakdown: sb, score, score_default: score, caption_analysis: captionAnalysis(cap, true) };
   });
   return mockResults();
 }

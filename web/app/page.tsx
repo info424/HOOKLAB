@@ -1,12 +1,13 @@
 "use client";
 // ONE screen, three states: upload -> hooks -> variants. No routing, no state library.
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { Track, Job, Results } from "@/lib/types";
+import type { Track, Job, Results, ModelInfo } from "@/lib/types";
 import * as api from "@/lib/api";
 import UploadPanel from "@/components/UploadPanel";
 import HookWaveform, { type HookWaveformHandle } from "@/components/HookWaveform";
 import VariantGrid from "@/components/VariantGrid";
 import WinnerPanel from "@/components/WinnerPanel";
+import DataUploadCard from "@/components/DataUploadCard";
 
 type Stage = "upload" | "hooks" | "variants";
 
@@ -114,9 +115,26 @@ export default function Home() {
   useEffect(() => () => stopPoll(), []);
 
   // The winner appears on top by itself (click 5): bring it into view when it lands.
+  // Only on first arrival: caption edits and model re-scores replace results without scrolling.
+  const hasResults = !!results;
   useEffect(() => {
-    if (results) document.getElementById("winner")?.scrollIntoView({ behavior: "smooth", block: "start" });
-  }, [results]);
+    if (hasResults) document.getElementById("winner")?.scrollIntoView({ behavior: "smooth", block: "start" });
+  }, [hasResults]);
+
+  // ---- v2 scoring (agent D): caption edits and the scoring model ----
+  const [model, setModel] = useState<ModelInfo | null>(null);
+  const modelLoaded = useRef(false);
+  // Replace results after a caption edit or a re-score; ignored if the user moved to another track meanwhile.
+  const applyResults = useCallback((r: Results) => {
+    setResults((prev) => (prev && prev.track_id === r.track_id ? r : prev));
+  }, []);
+  // Load the active model once, the first time the model card is on screen.
+  useEffect(() => {
+    if (stage === "upload" || modelLoaded.current) return;
+    modelLoaded.current = true;
+    api.getModel().then(setModel).catch(() => { modelLoaded.current = false; });
+  }, [stage]);
+  // ---- end v2 scoring ----
 
   // Stage shortcuts for the operator: D demo, 1/2/3 hooks, G generate, N new track, Esc stop audio.
   const keys = useRef({ stage, busy, failed, onDemo, onGenerate, reset });
@@ -182,9 +200,13 @@ export default function Home() {
       )}
       {stage === "variants" && job && (
         <>
-          {results && <WinnerPanel results={results} />}
-          <VariantGrid job={job} results={results} />
+          {results && <WinnerPanel results={results} model={model} onResults={applyResults} />}
+          <VariantGrid job={job} results={results} onResults={applyResults} />
         </>
+      )}
+      {/* v2 scoring (agent D): model card sits below the grid, out of the 6-click path */}
+      {stage !== "upload" && track && (
+        <DataUploadCard trackId={results?.track_id ?? null} model={model} onModel={setModel} onResults={applyResults} />
       )}
     </main>
   );
