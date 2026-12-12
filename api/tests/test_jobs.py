@@ -27,9 +27,9 @@ def fake_render(track_dir, hook, beats, style, caption, seed=0):
     return out, CUTS[style], LENGTH[style]
 
 
-def fake_score(hook, n_cuts, length, caption, hook_offset=0.0):
+def fake_score(hook, n_cuts, length, caption, hook_offset=0.0, *, caption_points=None, **_v2):
     b = {"hook": round(0.3 * hook["score"]), "length": 25 if length <= 12 else 20,
-         "cut_density": min(25, n_cuts * 3), "caption": 20}
+         "cut_density": min(25, n_cuts * 3), "caption": 20 if caption_points is None else caption_points}
     return sum(b.values()), b, "Puncte forte: hook și ritm."
 
 
@@ -97,9 +97,13 @@ def run(tid, body=None):
     return wait(r.json()["job_id"])
 
 
+V2_OPTIONAL = {"caption_analysis", "score_default", "video_segment_id"}  # CONTRACT.md "v2 additions"
+
+
 def check_variant(v, tid):
-    assert set(v) == {"variant_id", "hook_id", "style", "video_url", "thumb_url", "duration_sec", "caption",
-                      "post_text", "hashtags", "score", "score_breakdown", "reason"}
+    assert set(v) - V2_OPTIONAL == {"variant_id", "hook_id", "style", "video_url", "thumb_url", "duration_sec",
+                                    "caption", "post_text", "hashtags", "score", "score_breakdown", "reason"}
+    assert "facts" not in v  # internal, stripped by store.with_urls
     assert v["variant_id"] == f"{v['hook_id']}-{v['style']}" and v["style"] in LENGTH
     assert v["video_url"] == f"{store.BASE}/media/{tid}/{v['variant_id']}.mp4"
     assert v["thumb_url"] == f"{store.BASE}/media/{tid}/{v['variant_id']}.jpg"
@@ -246,7 +250,9 @@ def test_freeze_and_demo_job(track):
     check_results(client.get("/api/tracks/demo/results").json(), "demo", 9)
 
     # demo track present but results missing from the cache: contract error, not a crash
+    # (a demo generate restores data/demo from the cache, so remove it from both; store.CACHE is a tmp dir here)
     (store.DATA / "demo" / "results.json").unlink()
+    (store.CACHE / "results.json").unlink()
     assert_error_shape(client.post("/api/tracks/demo/variants", json={}), 409, "NOT_READY")
 
 

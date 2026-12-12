@@ -49,3 +49,45 @@ Ideas if we come back to it:
 - Use a stricter ideal range for length and cut density per style.
 
 Any change must keep `score == sum(score_breakdown)` and the max values from `CONTRACT.md`.
+
+## v2 known limits (Daniel · David · Andrei)
+
+**Status:** open (written 2026-12-12). Read before the rehearsals.
+
+1. **`/api/model` is global state on a public backend.** There is one active model for everyone. Anyone who
+   has the live site can upload a CSV or reset the model, including during the pitch. A new model only changes
+   scores when someone calls "rescore" (`POST /api/tracks/{id}/rescore`) explicitly; `DELETE /api/model`
+   restores the exact default. Before going on stage: `curl -X DELETE <API>/api/model`, then load the demo
+   track and check the scores are the default ones.
+2. **Railway's disk is wiped on redeploy.** Uploaded videos, edited captions and uploaded models are lost then.
+   Only the frozen demo data in `cache/demo` survives. Don't redeploy between rehearsal and stage.
+3. **`GEMINI_API_KEY` must be set in Railway.** Without it, captions come from templates and caption scores
+   use the rules fallback, shown as "scor euristic". After a deploy, edit one caption on the live site and check
+   that "scor euristic" is not shown.
+4. **Small data only shrinks.** With 3–30 videos the adapted model only moves part of the way from the
+   default toward the data (confidence `n / (n + 10)`). Fewer than 3 usable rows keeps the default. Don't
+   present it as "learned what goes viral".
+5. **Part maxima are fixed in this version.** Hook 30, length 25, cut density 25, caption 20 stay as in
+   `CONTRACT.md`. The model changes how points are earned inside each part, not the maxima. Learned part
+   weights are the scale-up step and need a contract change.
+6. **The demo track is shared, but resets.** Every visitor uses the same `demo` track. A caption edit or a
+   rescore on it is visible to others until the next "Generează" on the demo (which restores the frozen
+   cache) or a server restart. Video upload on the demo is refused, and dragging a demo segment re-scores it
+   without saving. On stage: press D, then G once before the first edit.
+7. **The demo video is the approved concert clip.** Seconds 22–40 of `concert_raw_02_small.mp4` (16:9),
+   approved for the demo by the user on 2026-12-12; the desktop and YouTube screen-recording part before 22 s
+   is never used. It is center-cropped to 9:16, so the festival's bottom-center banner stays in every clip.
+   The 3 demo segments overlap on purpose (0–10, 4–14, 8–18 s), so neighbouring clips share some shots.
+   Rebuild with `api/scripts/make_concert_demo.py`.
+8. **Known races, not fixed.** A new generation can start while a caption edit is still rendering, and
+   video analyses have no concurrency cap (about 400 MB of memory per 180 s upload). Editing a caption after
+   moving a segment re-cuts only that clip; the other clips keep the old segment until the next generation.
+9. **Not fixed from the final review (low risk for the demo).**
+   - A failed re-render after a caption edit is only stated at the end of the variant's reason; the card
+     doesn't show it prominently.
+   - Uploads sent without a Content-Length header (chunked) skip the early 413; deeply nested JSON gives 500.
+   - A ~30 s uploaded video gets three 5 s segments even though three 10 s windows would fit (costs length points).
+   - Freeze only after `DELETE /api/model` + rescore: freezing a rescored track drops the model fields but keeps
+     the adapted scores.
+   - Landscape proxies are now up to 1080–1280 px high; a long landscape upload on Railway may hit the 150 s
+     analysis timeout. Prefer clips under a minute on stage.

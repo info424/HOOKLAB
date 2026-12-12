@@ -1,0 +1,4 @@
+# Șablon HOOKLAB: un rând pe clip postat. Obligatorii: variant_id, caption_text, duration_sec, views, avg_watch_seconds, completion_rate (0-1 sau 0-100). Restul sunt opționale.
+# Rândul de mai jos e doar un EXEMPLU: șterge-l și pune datele tale. Liniile care încep cu # sunt ignorate.
+variant_id,platform,posted_at,checked_at,caption_text,duration_sec,views,avg_watch_seconds,completion_rate,likes,comments,shares,saves,skip_3s_rate,cuts_per_sec,retention_points
+exemplu-h1-punch,tiktok,2026-12-01,2026-12-04,la 3 dimineața în metrou,9,12500,6.1,48,980,35,120,75,30,1.4,0:100;3:70;6:58;9:48

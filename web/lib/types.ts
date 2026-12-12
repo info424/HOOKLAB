@@ -18,6 +18,7 @@ export type Track = {
   audio_url: string;    // absolute URL to mp3
   waveform: number[];   // EXACTLY 400 values between 0 and 1
   hooks: Hook[];        // EXACTLY 3, sorted by score desc
+  video?: TrackVideo | null;  // v2
 };
 
 export type VariantStyle = "lyric" | "punch" | "pov";
@@ -42,6 +43,9 @@ export type Variant = {
   score: number;        // sum of score_breakdown, 0–100
   score_breakdown: ScoreBreakdown;
   reason: string;
+  caption_analysis?: CaptionAnalysis;  // v2
+  score_default?: number;              // v2: score under the default model (delta badge)
+  video_segment_id?: string;           // v2: "v1" | "v2" | "v3"
 };
 
 export type Job = {
@@ -67,6 +71,61 @@ export type Results = {
     manual_hours_saved: number;
   };
   explanation: string;
+  model?: ModelInfo;    // v2
 };
 
 export type ApiError = { error: { code: string; message: string } };
+
+// ---- v2 additions (CONTRACT.md "v2 additions"). All optional on the v1 types. ----
+
+export type CaptionCriterion = {
+  key: "curiosity" | "emotion" | "address" | "brevity" | "fit";
+  label: string;
+  points: number;
+  max: number;          // default 6/4/3/4/3, always sums to 20
+  evidence: "indirect" | "weak" | "assumption";
+};
+
+export type CaptionAnalysis = {
+  criteria: CaptionCriterion[];  // sum(points) == score_breakdown.caption
+  reason: string;
+  source: "ai" | "rules";        // "rules" -> show "scor euristic"
+  edited: boolean;
+};
+
+export type SegmentBreakdown = {
+  motion: number;   // max 35
+  change: number;   // max 25
+  quality: number;  // max 20
+  opening: number;  // max 20
+};
+
+export type VideoSegment = {
+  segment_id: string;   // "v1" | "v2" | "v3", pairs with h1/h2/h3
+  start_sec: number;
+  end_sec: number;      // 5–15 s long
+  score: number;        // == sum(breakdown)
+  label: string;
+  reason: string;
+  breakdown: SegmentBreakdown;
+};
+
+export type TrackVideo = {
+  video_url: string;
+  duration_sec: number;
+  filmstrip_url: string;     // horizontal jpg sprite
+  filmstrip_frames: number;
+  activity: number[];        // EXACTLY 400 values in [0, 1]
+  segments: VideoSegment[];  // EXACTLY 3, always ordered v1, v2, v3 (stable ids; v1 = best at proposal,
+                             // never re-sorted after a drag, so v1 stays paired with h1 and regions keep identity)
+};
+
+export type ModelInfo = {
+  kind: "default" | "adapted";
+  n_videos: number;
+  confidence: number;   // 0–1
+  changes: string[];    // Romanian sentences
+  sample: boolean;      // true = made-up sample data
+};
+
+export type SegmentEdit = { segment_id: string; start_sec: number; end_sec: number };

@@ -134,3 +134,87 @@ export type ApiError = { error: { code: string; message: string } };
 ```
 
 Datele din exemple sunt de probă, ca formă. Piesa demo reală o alege Andrei.
+
+---
+
+## v2 additions (additive only, approved with the v2 plan)
+
+Nothing above changes. Every new field is **optional**: a v1 client ignores it, a v1 response without it is
+still valid. `score == sum(score_breakdown)` and the maxima 30/25/25/20 stay; the data model changes how points
+are earned inside each part, never the maxima. New error codes: `BAD_VIDEO`, `BAD_CSV`.
+
+| Metodă | Cale | Trimite | Primește |
+| --- | --- | --- | --- |
+| PATCH | `/api/tracks/{track_id}/variants/{variant_id}` | JSON `{"caption": "..."}` (1–120 caractere) | `200 Results`: varianta re-scorată și re-randată cu textul nou, lista re-sortată, `explanation` nouă |
+| POST | `/api/tracks/{track_id}/video` | multipart: `file` (mp4 sau mov, max 100 MB, max 180 s), `rights` = `"1"` (obligatoriu) | `200 Track` cu `video` |
+| PUT | `/api/tracks/{track_id}/video/segments` | JSON `{"segments": [{"segment_id": "v1", "start_sec": 3.0, "end_sec": 11.5}, ...]}`, fiecare 5–15 s | `200 Track` cu segmentele re-scorate |
+| GET | `/api/model` | nimic | `200 ModelInfo` (modelul activ) |
+| POST | `/api/model` | multipart: `file` (CSV, max 1 MB, max 500 rânduri) sau `sample` = `"1"` (fișierul exemplu) | `200 ModelInfo` |
+| DELETE | `/api/model` | nimic | `200 ModelInfo` cu `kind: "default"` |
+| POST | `/api/tracks/{track_id}/rescore` | nimic | `200 Results` re-scorate cu modelul activ, fără re-randare |
+
+```
+export type CaptionCriterion = {
+  key: "curiosity" | "emotion" | "address" | "brevity" | "fit";
+  label: string;        // română, ex. "Curiozitate cu un detaliu concret"
+  points: number;       // întreg, 0..max
+  max: number;          // implicit 6 / 4 / 3 / 4 / 3 (suma 20); modelul adaptat poate muta greutățile, suma rămâne 20
+  evidence: "indirect" | "weak" | "assumption";  // cât de solidă e dovada pentru criteriu
+};
+
+export type CaptionAnalysis = {
+  criteria: CaptionCriterion[];  // suma points == score_breakdown.caption
+  reason: string;                // o propoziție în română
+  source: "ai" | "rules";        // "rules" = scor euristic (fără LLM)
+  edited: boolean;               // true dacă textul a fost scris de utilizator
+};
+
+// Variant primește opțional:
+//   caption_analysis?: CaptionAnalysis
+//   score_default?: number        // scorul aceleiași variante sub modelul implicit (pentru badge-ul de diferență)
+//   video_segment_id?: string     // "v1" | "v2" | "v3" când clipul folosește video-ul utilizatorului
+
+export type SegmentBreakdown = {
+  motion: number;       // max 35
+  change: number;       // max 25: schimbări de cadru
+  quality: number;      // max 20: claritate și expunere
+  opening: number;      // max 20: cât de puternic începe (primele 2 s)
+};
+
+export type VideoSegment = {
+  segment_id: string;   // "v1" | "v2" | "v3", stabil; v1 se împerechează cu h1 etc.
+  start_sec: number;
+  end_sec: number;      // end_sec - start_sec între 5 și 15
+  score: number;        // întreg 0–100 == suma din breakdown
+  label: string;        // ex. "Mișcare intensă"
+  reason: string;       // o propoziție în română
+  breakdown: SegmentBreakdown;
+};
+
+export type TrackVideo = {
+  video_url: string;      // URL absolut, proxy 720p
+  duration_sec: number;
+  filmstrip_url: string;  // URL absolut, jpg sprite cu cadre pe orizontală
+  filmstrip_frames: number;
+  activity: number[];     // EXACT 400 valori între 0 și 1
+  segments: VideoSegment[]; // EXACT 3, mereu în ordinea v1, v2, v3 (id-uri stabile). La propunere v1 e cel mai bun;
+                            // după ce utilizatorul trage o regiune, ordinea și id-urile NU se schimbă (v1 rămâne pereche cu h1).
+};
+
+// Track primește opțional: video?: TrackVideo | null
+
+export type ModelInfo = {
+  kind: "default" | "adapted";
+  n_videos: number;       // rânduri folosite din CSV (0 pentru implicit)
+  confidence: number;     // 0–1, n / (n + 10)
+  changes: string[];      // propoziții în română, ce s-a mutat față de implicit
+  sample: boolean;        // true când datele sunt fișierul exemplu (date inventate)
+};
+
+// Results primește opțional: model?: ModelInfo
+```
+
+Template CSV (antet, ordinea nu contează; `,` sau `;`; zecimale cu `.` sau `,`):
+obligatorii `variant_id, caption_text, duration_sec, views, avg_watch_seconds, completion_rate`;
+opționale `platform, posted_at, checked_at, likes, comments, shares, saves, skip_3s_rate, cuts_per_sec,
+retention_points` (`"0:100;3:72;6:51"`).

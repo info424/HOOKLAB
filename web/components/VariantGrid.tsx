@@ -4,8 +4,8 @@ import type { Job, Results } from "@/lib/types";
 import { ENTER_AFTER_EXIT, useGridMotion, useGrowReveal } from "@/lib/motion";
 import VariantCard from "./VariantCard";
 
-export default function VariantGrid({ job, results, title }:
-  { job: Job; results: Results | null; title?: string }) {
+export default function VariantGrid({ job, results, title, onResults }:
+  { job: Job; results: Results | null; title?: string; onResults?: (r: Results) => void }) {
   const list = results ? results.variants : job.variants;
   const failed = job.status === "failed";
   const pending = results || failed ? 0 : Math.max(0, job.total - job.done);
@@ -32,7 +32,8 @@ export default function VariantGrid({ job, results, title }:
       <div ref={grid} className="grid gap-3 sm:gap-4 grid-cols-[repeat(auto-fill,minmax(min(42vw,11rem),1fr))]">
         {list.map((v, i) => (
           <VariantCard key={v.variant_id} v={v} rank={results ? i + 1 : undefined}
-                       winner={v.variant_id === results?.winner_variant_id} />
+                       winner={v.variant_id === results?.winner_variant_id}
+                       trackId={results?.track_id} onResults={results ? onResults : undefined} />
         ))}
         {slots.map((k) => (
           <div key={k} className="aspect-[9/16] animate-pulse rounded-xl bg-panel" />

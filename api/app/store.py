@@ -6,6 +6,7 @@ so the server and tests behave the same no matter where they are started from.
 import json
 import os
 import shutil
+import threading
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent  # api/
@@ -14,7 +15,11 @@ DATA.mkdir(exist_ok=True)
 CACHE = ROOT / "cache" / "demo"
 BASE = os.getenv("PUBLIC_BASE_URL", "http://localhost:8000").rstrip("/")
 
-INTERNAL_KEYS = ("beats", "notes")
+INTERNAL_KEYS = ("beats", "notes", "facts", "model_params")  # v2: re-score inputs, rescore snapshot
+
+# v2: one lock for every writer of a track's results.json / track.json (caption edit, rescore, segments,
+# demo reset), so concurrent requests never interleave and lose each other's writes.
+WRITE_LOCK = threading.RLock()
 
 
 def track_dir(tid):

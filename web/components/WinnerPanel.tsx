@@ -1,13 +1,21 @@
 "use client";
 import { useLayoutEffect, useRef, useState } from "react";
-import type { Results } from "@/lib/types";
+import type { ModelInfo, Results } from "@/lib/types";
 import { STYLE_NAME } from "@/lib/labels";
 import { copyText, downloadFile } from "@/lib/download";
 import { calm, riseFromCard } from "@/lib/motion";
+import ScoreDelta from "./ScoreDelta";
+import ModelBadge from "./ModelBadge";
+import CaptionEditor from "./CaptionEditor";
+import CaptionCriteria from "./CaptionCriteria";
 
 const PARTS = [["hook", "Hook", 30], ["length", "Durată", 25], ["cut_density", "Ritm", 25], ["caption", "Text", 20]] as const;
 
-export default function WinnerPanel({ results }: { results: Results }) {
+export default function WinnerPanel({ results, onResults }: {
+  results: Results;
+  model?: ModelInfo | null;             // v2: unused; the badge shows results.model (what the scores used)
+  onResults?: (r: Results) => void;     // v2: caption edit replaces the results
+}) {
   const w = results.variants.find((v) => v.variant_id === results.winner_variant_id) ?? results.variants[0];
   const s = results.summary;
   const [copied, setCopied] = useState(false);
@@ -39,13 +47,21 @@ export default function WinnerPanel({ results }: { results: Results }) {
   return (
     <section id="winner" className="scroll-mt-4 mb-8 grid gap-6 rounded-2xl bg-panel p-4 sm:p-6
       grid-cols-1 md:grid-cols-[minmax(0,1fr)_minmax(0,2fr)] xl:grid-cols-[minmax(0,1fr)_minmax(0,3fr)]">
-      <video ref={video} src={w.video_url} poster={w.thumb_url} controls playsInline
+      <video ref={video} key={w.video_url} src={w.video_url} poster={w.thumb_url} controls playsInline
              className="mx-auto aspect-[9/16] w-full max-w-sm max-h-[70dvh] rounded-xl bg-black object-cover" />
       <div className="fx-col flex flex-col">
-        <p className="text-xl text-mute">Varianta câștigătoare · {w.hook_id} · {STYLE_NAME[w.style] ?? w.style}</p>
-        <p className="fx-land font-display text-[clamp(4rem,8vw,8rem)] font-bold leading-none text-hi">
-          {w.score}<span className="text-[0.35em] text-mute"> /100</span>
-        </p>
+        <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
+          <p className="text-xl text-mute">Varianta câștigătoare · {w.hook_id} · {STYLE_NAME[w.style] ?? w.style}</p>
+          {/* the model these results were scored with, never the global one (it may differ until a rescore) */}
+          <ModelBadge model={results.model} />
+        </div>
+        <div className="flex flex-wrap items-end gap-x-4 gap-y-1">
+          <p className="fx-land font-display text-[clamp(4rem,8vw,8rem)] font-bold leading-none text-hi">
+            {w.score}<span className="text-[0.35em] text-mute"> /100</span>
+          </p>
+          <ScoreDelta score={w.score} scoreDefault={w.score_default} className="mb-2 text-lg" />
+        </div>
+        <p className="text-base text-mute">Scor euristic explicabil, nu o predicție de vizualizări.</p>
         <p className="mt-3 text-[clamp(1.15rem,1.6vw,1.7rem)] leading-snug">{results.explanation}</p>
 
         <div className="fx-bars mt-5 space-y-2">
@@ -82,6 +98,13 @@ export default function WinnerPanel({ results }: { results: Results }) {
           </p>
         )}
         <p className="mt-3 text-lg text-mute break-words">{postText}</p>
+
+        {/* v2: caption text, editor and the caption rubric (below the v1 content so the fold stays the same) */}
+        <div className="mt-4 rounded-xl bg-ink p-3">
+          <p className="text-lg leading-snug break-words">Text pe clip: „{w.caption}”</p>
+          {onResults && <div className="mt-2"><CaptionEditor trackId={results.track_id} v={w} onResults={onResults} /></div>}
+          {w.caption_analysis && <div className="mt-3"><CaptionCriteria a={w.caption_analysis} /></div>}
+        </div>
       </div>
     </section>
   );
