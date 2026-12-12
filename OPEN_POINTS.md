@@ -14,7 +14,7 @@ Live API: `https://api-production-9910be19.up.railway.app` (Railway, project `ho
    bar: clips appear one by one. Railway's shared CPU is the bottleneck, and the only reliable fix
    is more vCPU in the Railway dashboard (2–4 vCPU, may cost money).
 2. **Only the demo track has Andrei's hooks.** The demo cache uses the hand-picked hooks 0:13,
-   1:53 and 2:16 (first chorus, bridge, second chorus). A live upload of the same SOS file uses the
+   1:53 and 2:16 (first chorus, the section at 1:53, second chorus). A live upload of the same SOS file uses the
    detector, which picks about 2:16, 2:30 and 3:16 (the same chorus repeated). If you show a live
    upload, don't promise the same hooks.
 3. **Don't redeploy close to the pitch.** While Railway swaps deployments, requests can get
