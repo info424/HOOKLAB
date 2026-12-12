@@ -23,6 +23,7 @@ cost time.
 """
 import json
 import math
+import os
 import subprocess
 import uuid
 from pathlib import Path
@@ -39,6 +40,7 @@ FILMSTRIP_H = 90
 LAND_MIN_H = 1080            # landscape proxy height floor (when the source has it): crop >= ~608 px wide
 PROBE_TIMEOUT = 20
 FFMPEG_TIMEOUT = 150
+FF_THREADS = str(max(1, int(os.getenv("VIDEO_FF_THREADS", "2"))))   # see analyze_video
 MAX = {"motion": 35, "change": 25, "quality": 20, "opening": 20}
 
 # Calibration (on the team's b-roll): mean absolute frame difference on a 0-1 scale at 4 fps.
@@ -109,8 +111,9 @@ def analyze_video(path, out_dir, proxy_short=720, crf=28):
     demo uses a smaller one). Landscape/square sources (iw >= ih) are center-cropped to 9:16 when rendered,
     so their proxy is sized by HEIGHT: height = min(source height, max(LAND_MIN_H, proxy_short * 16/9)),
     width proportional. proxy_short is then the wanted crop width (720 -> 1280 px high), never less than
-    ~608 px (LAND_MIN_H = 1080) when the source allows. A 1920x1080 source gets a 1920x1080 proxy (crop
-    607x1080, upscaled 1.19x to 720x1280) instead of 1280x720 (crop 405x720, upscaled 1.78x).
+    ~608 px (LAND_MIN_H = 1080) when the source allows. The proxy keeps ONLY that center 9:16 crop: a
+    1920x1080 source gets a 608x1080 proxy (upscaled 1.19x to 720x1280 in the clips), not the full
+    1920x1080 frame, which nothing downstream shows and which cost 3x the memory and encode time.
     Files get a random token in their name so a re-upload never hits a stale browser cache.
     Outputs are written under temporary names and only renamed on success.
     """
@@ -125,11 +128,17 @@ def analyze_video(path, out_dir, proxy_short=720, crf=28):
     graph = (f"[0:v]split=3[a][b][c];"
              # analysis on what the clip shows: the center 9:16 crop for landscape, the full frame otherwise
              f"[a]fps={RATE},crop='if(gte(iw,ih),min(iw,ih*9/16),iw)':ih,scale={FW}:{FH},format=gray[g];"
+             # proxy = only what a clip can show: landscape is scaled by height, then cut to its center 9:16
              f"[b]fps=30,scale='if(gte(iw,ih),-2,{short})':'if(gte(iw,ih),trunc(min(ih,{land_h})/2)*2,-2)',"
-             f"setsar=1,format=yuv420p[p];"
+             f"crop='if(gte(iw,ih),trunc(ih*9/32)*2,iw)':ih,setsar=1,format=yuv420p[p];"
              f"[c]fps={FILMSTRIP_FRAMES}/{dur:.3f},scale=-2:{FILMSTRIP_H},tile={FILMSTRIP_FRAMES}x1[f]")
-    cmd = ["ffmpeg", "-y", "-nostdin", "-loglevel", "error", "-i", str(path), "-filter_complex", graph,
-           "-map", "[p]", "-an", "-c:v", "libx264", "-preset", "veryfast", "-crf", str(crf), "-g", "30",
+    # -threads / -filter_complex_threads: ffmpeg sizes its thread pools (and their frame buffers) from the
+    # host's core count. On Railway the container sees every core of a large host but has little memory, and
+    # a 1080p upload got the whole API killed. A few threads keep the peak memory small and predictable.
+    cmd = ["ffmpeg", "-y", "-nostdin", "-loglevel", "error", "-threads", FF_THREADS, "-i", str(path),
+           "-filter_complex_threads", FF_THREADS, "-filter_complex", graph,
+           "-map", "[p]", "-an", "-c:v", "libx264", "-threads", FF_THREADS,
+           "-preset", "veryfast", "-crf", str(crf), "-g", "30",
            "-movflags", "+faststart", "-f", "mp4", str(tmp_proxy),
            "-map", "[f]", "-frames:v", "1", "-q:v", "4", "-f", "image2", str(tmp_strip),
            "-map", "[g]", "-f", "rawvideo", "-pix_fmt", "gray", "pipe:1"]
