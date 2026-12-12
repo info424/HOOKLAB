@@ -139,3 +139,15 @@ def test_too_large_rejected():
 def test_missing_file_uses_error_shape():
     r = client.post("/api/tracks", data={"title": "x"})
     assert r.status_code == 400 and r.json()["error"]["code"] == "BAD_AUDIO"
+
+
+def test_pins_choose_hooks_but_keep_contract(tmp_path):
+    from app import hooks
+    wav = make_song(tmp_path / "pins.wav")
+    t = hooks.analyze(wav, "t_000000", "Pins", pins=[5, 60, 110])     # verses, not the choruses
+    hs = t["hooks"]
+    assert [h["hook_id"] for h in hs] == ["h1", "h2", "h3"]
+    assert [h["score"] for h in hs] == sorted((h["score"] for h in hs), reverse=True)
+    assert sorted(round(h["start_sec"]) // 10 for h in hs) == [0, 6, 11]   # near 5, 60, 110 (beat-snapped)
+    for h in hs:
+        assert 8 <= h["end_sec"] - h["start_sec"] <= 15

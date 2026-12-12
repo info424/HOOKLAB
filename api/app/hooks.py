@@ -41,7 +41,9 @@ def _pick(starts, S, win, n=3):
     return sorted(picked, key=lambda i: -S[i])
 
 
-def analyze(wav_path, track_id, title, notes="", win=12.0, step=1.0):
+def analyze(wav_path, track_id, title, notes="", win=12.0, step=1.0, pins=None):
+    """pins: optional list of hook start times (s), used only to build the demo cache by hand
+    (scripts/pin_demo.py). Live uploads never pass it. Scores/labels still come from the analysis."""
     y, sr = librosa.load(str(wav_path), sr=SR, mono=True)
     dur = len(y) / sr
     win = min(win, max(8.0, dur - 1.0))
@@ -65,8 +67,16 @@ def analyze(wav_path, track_id, title, notes="", win=12.0, step=1.0):
     S = 0.45 * E + 0.25 * O + 0.30 * R
 
     out = []
-    for rank, i in enumerate(_pick(starts, S, win), 1):
-        t0 = float(beats[np.argmin(np.abs(beats - starts[i]))]) if len(beats) else float(starts[i])
+    if pins:
+        picked = [int(np.argmin(np.abs(starts - float(p)))) for p in pins]
+        picked = sorted(dict.fromkeys(picked), key=lambda i: -S[i])   # contract: sorted by score
+    else:
+        picked = _pick(starts, S, win)
+    for rank, i in enumerate(picked, 1):
+        t0 = float(starts[i])
+        if len(beats):   # snap to the nearest beat, but never move the hook more than 1 s
+            b = float(beats[np.argmin(np.abs(beats - t0))])
+            t0 = b if abs(b - t0) <= 1.0 else t0
         t0 = max(0.0, min(t0, dur - win))                    # keep the whole hook inside the track
         label = "Refren" if R[i] > 0.6 else ("Drop" if O[i] > 0.7 else "Vers puternic")
         out.append({"hook_id": f"h{rank}", "start_sec": round(t0, 2), "end_sec": round(t0 + win, 2),
