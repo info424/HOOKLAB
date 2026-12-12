@@ -125,7 +125,8 @@ def render(track_dir, hook, beats, style, caption, seed=0):
             ff(*pre, "-i", str(clip), "-an",
                "-vf", f"scale=720:1280:force_original_aspect_ratio=increase,crop=720:1280,setsar=1,fps={FPS}",
                "-frames:v", str(frames), "-pix_fmt", "yuv420p",
-               "-c:v", "libx264", "-preset", "veryfast", "-crf", "23", p)
+               # throwaway intermediate, re-encoded below: cheapest preset, high quality so nothing is lost
+               "-c:v", "libx264", "-preset", "ultrafast", "-crf", "18", p)
             parts.append(p)
         Path(f"{tmp}/list.txt").write_text("".join(f"file '{p}'\n" for p in parts), encoding="utf-8")
         Path(f"{tmp}/cap.txt").write_text("\n".join(textwrap.wrap(caption, 20)),  # textfile = no escaping
