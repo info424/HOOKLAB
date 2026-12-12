@@ -2,6 +2,38 @@
 
 Known issues we decided to leave for now. Add an owner and a date when you pick one up.
 
+## Stage demo notes (Andrei · David · Daniel)
+
+**Status:** open (written 2026-12-12). Read before the rehearsals at hour 18.
+
+Live API: `https://api-production-9910be19.up.railway.app` (Railway, project `hooklab-api`).
+
+1. **Use "Folosește piesa demo" on stage.** It loads SOS from the cache and the results come back
+   instantly. A live upload works, but on Railway the 9 variants take **55–76 s** (5 runs measured,
+   target < 60 s). On Daniel's laptop they take ~10 s. If you upload live, talk over the progress
+   bar: clips appear one by one. Railway's shared CPU is the bottleneck, and the only reliable fix
+   is more vCPU in the Railway dashboard (2–4 vCPU, may cost money).
+2. **Only the demo track has Andrei's hooks.** The demo cache uses the hand-picked hooks 0:13,
+   1:53 and 2:16 (first chorus, bridge, second chorus). A live upload of the same SOS file uses the
+   detector, which picks about 2:16, 2:30 and 3:16 (the same chorus repeated). If you show a live
+   upload, don't promise the same hooks.
+3. **Don't redeploy close to the pitch.** While Railway swaps deployments, requests can get
+   `502 Application failed to respond` for a minute. Code freeze is hour 18; after that, deploy
+   only if Andrei asks, and never in the last hour.
+4. **Live uploads don't survive a restart.** Jobs live in memory and the Railway disk is
+   ephemeral, so a restart or redeploy loses uploaded tracks. The demo track is in the image
+   and always survives.
+5. **Vercel isn't connected yet (David).** On Vercel set
+   `NEXT_PUBLIC_API_URL=https://api-production-9910be19.up.railway.app` and
+   `NEXT_PUBLIC_USE_MOCK=0`, then redeploy (these variables are read at build time). If the
+   production domain isn't exactly `https://hooklab.vercel.app`, Daniel must add the real domain to
+   `CORS_ORIGINS` on Railway. Branch previews `hooklab-*.vercel.app` are already allowed.
+6. **Hook times are rounded down in the UI (David).** 12.98 s shows as "0:12", although Andrei
+   calls it 0:13. Cosmetic; round to the nearest second if there's time.
+7. **Fallbacks if things break on stage:** the "Folosește piesa demo" button, then the API on
+   Daniel's laptop through `cloudflared` (`./dev.sh`, then `cloudflared tunnel --url http://localhost:8000`,
+   see `api/DEPLOY.md`), then Andrei's recorded backup video.
+
 ## Variant scores sit close together (backend · Daniel)
 
 **Status:** accepted for now (decided 2026-12-12). Revisit after the demo if there's time.
