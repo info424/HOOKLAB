@@ -33,6 +33,7 @@ Git integration on the repo, **Root Directory = `web`**. `main` → production, 
 | `G` | Generate the 9 variants |
 | `N` | New track (back to upload) |
 | `Esc` | Stop all audio and video |
+| `A` | Hidden AI test panel for the team: checks the Gemini connection with one live scoring call (no header button) |
 
 ## Any screen size
 
