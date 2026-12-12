@@ -153,3 +153,52 @@ def get_results(tid: str):
         return err(404, "NOT_FOUND", "Track inexistent.")
     r = None if jobs.running(tid) else store.load(tid, "results.json")
     return store.with_urls(r) if r else err(409, "NOT_READY", "Variantele nu sunt gata.")
+
+
+# ---------------------------------------------------------------------------
+# v2 routes. Each block has one owner; replace the stub body inside your block only.
+# Stubs answer in the contract error shape so the frontend can build against them.
+# ---------------------------------------------------------------------------
+def _todo():
+    return err(501, "PIPELINE_FAILED", "Funcția nu e gata încă.")
+
+
+# --- v2 block A: caption edit (agent A) ---
+@app.patch("/api/tracks/{tid}/variants/{vid}")
+async def edit_caption(tid: str, vid: str, request: Request):
+    return _todo()
+# --- end block A ---
+
+
+# --- v2 block B: user video (agent B) ---
+@app.post("/api/tracks/{tid}/video")
+async def upload_video(tid: str, file: UploadFile = File(...), rights: str = Form("")):
+    return _todo()
+
+
+@app.put("/api/tracks/{tid}/video/segments")
+async def set_segments(tid: str, request: Request):
+    return _todo()
+# --- end block B ---
+
+
+# --- v2 block C: scoring model (agent C) ---
+@app.get("/api/model")
+def get_model():
+    return _todo()
+
+
+@app.post("/api/model")
+async def upload_model(file: UploadFile | None = File(None), sample: str = Form("")):
+    return _todo()
+
+
+@app.delete("/api/model")
+def reset_model():
+    return _todo()
+
+
+@app.post("/api/tracks/{tid}/rescore")
+def rescore(tid: str):
+    return _todo()
+# --- end block C ---

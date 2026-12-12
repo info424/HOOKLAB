@@ -22,14 +22,22 @@ def _caption_points(caption):
     return 12 if words <= 12 else 5
 
 
-def score(hook, n_cuts, length, caption, hook_offset=0.0):
+def score(hook, n_cuts, length, caption, hook_offset=0.0, *,
+          caption_points=None, model=None, video_score=None):
+    """v2 keywords (all optional; omitted = v1 behaviour):
+    caption_points: precomputed caption part (rubric total, 0-20), replaces the word-count rule.
+    model: active scoring model (owned by app/model.py). None = default bands. Step C wires it in.
+    video_score: 0-100 score of the paired video segment; the hook part becomes 60% audio + 40% video.
+    """
     hook_score = max(0.0, min(100.0, float(hook.get("score", 0) or 0)))
+    if video_score is not None:
+        hook_score = 0.6 * hook_score + 0.4 * max(0.0, min(100.0, float(video_score)))
     density = (n_cuts / length) if length and length > 0 else 0.0
     b = {
         "hook": round(0.30 * hook_score) if hook_offset <= 1.0 else round(0.15 * hook_score),
         "length": _band(length or 0, 7, 15, 25, 3),
         "cut_density": _band(density, 0.5, 1.5, 25, 20),
-        "caption": _caption_points(caption),
+        "caption": _caption_points(caption) if caption_points is None else caption_points,
     }
     b = {k: _clamp(v, MAX[k]) for k, v in b.items()}
     total = sum(b.values())
