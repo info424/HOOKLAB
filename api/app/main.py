@@ -1,4 +1,5 @@
 """HOOKLAB API. Routes are added step by step; see CONTRACT.md for the full surface."""
+import json
 import os
 import re
 import shutil
@@ -7,7 +8,7 @@ import uuid
 
 import soundfile as sf
 
-from fastapi import FastAPI, File, Form, UploadFile
+from fastapi import FastAPI, File, Form, Request, UploadFile
 from fastapi.concurrency import run_in_threadpool
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
@@ -15,7 +16,7 @@ from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
-from . import hooks, store
+from . import hooks, jobs, store
 
 app = FastAPI(title="HOOKLAB")
 app.add_middleware(
@@ -101,3 +102,54 @@ async def create_track(file: UploadFile = File(...), title: str = Form(""), note
 def get_track(tid: str):
     t = store.load(tid, "track.json") if TRACK_ID.match(tid) else None
     return store.with_urls(t) if t else err(404, "NOT_FOUND", "Track inexistent.")
+
+
+def _hook_ids(body, track):
+    """Parse the optional {"hook_ids": [...]} body. Returns (hook_ids, error_response)."""
+    known = [h["hook_id"] for h in track["hooks"]]
+    if body is None:
+        return known, None
+    if not isinstance(body, dict):
+        return None, err(400, "BAD_AUDIO", "Cerere invalidă: corpul trebuie să fie un obiect JSON.")
+    ids = body.get("hook_ids")
+    if not ids:  # missing, null or [] -> all hooks
+        return known, None
+    if not isinstance(ids, list) or not all(isinstance(i, str) for i in ids):
+        return None, err(400, "BAD_AUDIO", "Cerere invalidă: hook_ids trebuie să fie o listă de texte.")
+    unknown = [i for i in ids if i not in known]
+    if unknown:
+        return None, err(404, "NOT_FOUND", f"Hook inexistent: {', '.join(unknown)}.")
+    return list(dict.fromkeys(ids)), None  # dedupe, keep order
+
+
+@app.post("/api/tracks/{tid}/variants", status_code=202)
+async def start_variants(tid: str, request: Request):
+    t = store.load(tid, "track.json") if TRACK_ID.match(tid) else None
+    if not t:
+        return err(404, "NOT_FOUND", "Track inexistent.")
+    raw = await request.body()
+    try:
+        body = json.loads(raw) if raw.strip() else None
+    except ValueError:
+        return err(400, "BAD_AUDIO", "Cerere invalidă: corpul nu e JSON valid.")
+    hook_ids, e = _hook_ids(body, t)
+    if e:
+        return e
+    try:
+        return jobs.start(t, hook_ids)  # "demo" -> a job already "done", from the cache
+    except jobs.DemoNotCached:
+        return err(409, "NOT_READY", "Rezultatele piesei demo nu sunt în cache.")
+
+
+@app.get("/api/jobs/{jid}")
+def get_job(jid: str):
+    j = jobs.get(jid)
+    return j if j else err(404, "NOT_FOUND", "Job inexistent.")
+
+
+@app.get("/api/tracks/{tid}/results")
+def get_results(tid: str):
+    if not TRACK_ID.match(tid) or not store.load(tid, "track.json"):
+        return err(404, "NOT_FOUND", "Track inexistent.")
+    r = None if jobs.running(tid) else store.load(tid, "results.json")
+    return store.with_urls(r) if r else err(409, "NOT_READY", "Variantele nu sunt gata.")
