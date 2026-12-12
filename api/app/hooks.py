@@ -70,7 +70,8 @@ def analyze(wav_path, track_id, title, notes="", win=12.0, step=1.0):
         t0 = max(0.0, min(t0, dur - win))                    # keep the whole hook inside the track
         label = "Refren" if R[i] > 0.6 else ("Drop" if O[i] > 0.7 else "Vers puternic")
         out.append({"hook_id": f"h{rank}", "start_sec": round(t0, 2), "end_sec": round(t0 + win, 2),
-                    "score": int(round(100 * S[i] / (S.max() + 1e-9))), "label": label,
+                    # raw combined score (not scaled to the best window), so h1 isn't always 100
+                    "score": int(np.clip(round(100 * S[i]), 0, 100)), "label": label,
                     "reason": REASONS[label]})
 
     bins = np.array_split(np.abs(y), WAVE_POINTS)

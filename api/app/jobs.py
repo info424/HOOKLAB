@@ -133,7 +133,9 @@ def _run(jid, track, hook_ids):
                 errors.append(e)
         if not vs:
             raise RuntimeError(errors[0] if errors else "nicio variantă generată")
-        vs.sort(key=lambda v: -v["score"])
+        # ties: the stronger hook wins, then style order (punch > pov > lyric)
+        rank = {h["hook_id"]: i for i, h in enumerate(track["hooks"])}
+        vs.sort(key=lambda v: (-v["score"], rank.get(v["hook_id"], 99), STYLES.index(v["style"])))
         res = {"track_id": tid, "winner_variant_id": vs[0]["variant_id"], "variants": vs,
                "summary": {"variants_generated": len(vs), "best_score": vs[0]["score"],
                            "avg_score": round(sum(v["score"] for v in vs) / len(vs)),

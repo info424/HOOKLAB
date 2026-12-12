@@ -83,7 +83,10 @@ def test_explain_single_variant_and_tie():
     single = scoring.explain(v("h1-punch", 88), [])
     assert "singura variantă" in single and "peste" not in single
     tie = scoring.explain(v("h1-punch", 70), [v("h2-pov", 70)])
-    assert "la egalitate cu următoarea" in tie
+    assert "La același scor cu h2-pov" in tie and "hook-ul mai puternic" in tie
+    same_hook = scoring.explain(v("h1-punch", 70), [v("h1-pov", 70)])
+    assert "stilul mai alert" in same_hook
+    assert "egalitate" not in tie + same_hook
     one = scoring.explain(v("h1-punch", 70), [v("h2-pov", 69)])
     assert "cu 1 punct peste" in one
 

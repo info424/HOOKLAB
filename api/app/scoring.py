@@ -48,13 +48,22 @@ def _pts(n):
     return f"{n} puncte" if n == 0 or 1 <= n % 100 <= 19 else f"{n} de puncte"
 
 
+def _hook_of(v):
+    return v.get("hook_id") or str(v.get("variant_id", "")).split("-")[0]
+
+
 def explain(winner, others):
     w = winner["score_breakdown"]
     first = f"Varianta {winner['variant_id']} a câștigat cu {_pts(winner['score'])}"
     if others:
         gap = winner["score"] - others[0]["score"]
-        first += (f", cu {_pts(gap)} peste următoarea. " if gap > 0
-                  else ", la egalitate cu următoarea. ")
+        nxt = others[0]
+        if gap > 0:
+            first += f", cu {_pts(gap)} peste următoarea. "
+        elif _hook_of(nxt) != _hook_of(winner):
+            first += f". La același scor cu {nxt['variant_id']}, câștigă pentru că pornește din hook-ul mai puternic. "
+        else:
+            first += f". La același scor cu {nxt['variant_id']}, câștigă stilul mai alert pentru primele secunde. "
     else:
         first += ", singura variantă generată. "
     return (first
