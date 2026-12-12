@@ -295,8 +295,10 @@ def test_demo_upload_and_edit_never_touch_cache(tmp_store, clip):
                                    "end_sec": seg["start_sec"] + 7}]})
     assert r.status_code == 200, r.text
     assert [s["segment_id"] for s in r.json()["video"]["segments"]] == ["v1", "v2", "v3"]
-    r = upload("demo", clip)
-    assert r.status_code == 200, r.text
+    # demo is shared by every visitor: the re-score is answered but never saved
+    assert client.get("/api/tracks/demo").json()["video"]["segments"][1]["start_sec"] == seg["start_sec"]
+    r = upload("demo", clip)   # demo's video is fixed
+    assert r.status_code == 400 and r.json()["error"]["code"] == "BAD_VIDEO", r.text
     assert tree_hash(REAL_CACHE) == h
 
 

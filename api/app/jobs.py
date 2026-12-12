@@ -83,6 +83,10 @@ def _new_id():
 def start(track, hook_ids):
     tid = track["track_id"]
     if tid == "demo":
+        # demo is shared by every visitor: each "generate" starts from the frozen cache, so one visitor's
+        # caption edit or rescore never becomes the next visitor's demo (restart does the same).
+        with store.WRITE_LOCK:
+            store.install_demo()
         r = store.load("demo", "results.json")
         if not r or not r.get("variants"):
             raise DemoNotCached()

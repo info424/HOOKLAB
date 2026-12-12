@@ -250,7 +250,9 @@ def test_freeze_and_demo_job(track):
     check_results(client.get("/api/tracks/demo/results").json(), "demo", 9)
 
     # demo track present but results missing from the cache: contract error, not a crash
+    # (a demo generate restores data/demo from the cache, so remove it from both; store.CACHE is a tmp dir here)
     (store.DATA / "demo" / "results.json").unlink()
+    (store.CACHE / "results.json").unlink()
     assert_error_shape(client.post("/api/tracks/demo/variants", json={}), 409, "NOT_READY")
 
 

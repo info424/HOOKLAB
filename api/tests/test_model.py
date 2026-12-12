@@ -233,3 +233,20 @@ def test_storage_roundtrip_and_corrupt_file(data):
 def test_cache_demo_unchanged():
     assert _cache_digest() == CACHE_BEFORE
     assert json.loads((store.CACHE / "results.json").read_text(encoding="utf-8")).get("model") is None
+
+
+def test_caption_sentence_never_credits_a_negative_criterion(monkeypatch):
+    """Zero-sum rebalancing may raise a weight with negative correlation; the sentence must not credit it."""
+    import numpy as np
+    from app import model as m
+    fr = {"curiosity": 0, "emotion": 0, "address": 0, "brevity": 0, "fit": 0}
+    rows = [{"caption_text": str(i)} for i in range(30)]
+    z = np.linspace(-1, 1, 30)
+    def fracs(text):   # every criterion correlates negatively, curiosity least
+        i = int(text)
+        return {"curiosity": 1 - i / 60, "emotion": 1 - i / 29, "address": 1 - i / 29,
+                "brevity": 1 - i / 29, "fit": 1 - i / 29}
+    monkeypatch.setattr(m, "_caption_fracs", fracs)
+    params, changes = m.default_params(), []
+    m._fit_caption(params, rows, z, 0.75, changes)
+    assert all("au ținut publicul mai mult" not in c for c in changes)

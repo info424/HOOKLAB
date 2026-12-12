@@ -336,7 +336,10 @@ def _fit_caption(params, rows, z, c, changes):
     up = sorted((k for k in rubric.KEYS if new[k] > base[k]), key=lambda k: -(new[k] - base[k]))
     down = sorted((k for k in rubric.KEYS if new[k] < base[k]), key=lambda k: new[k] - base[k])
     moves = ", ".join(f"„{labels[k]}” {base[k]}→{new[k]}" for k in up + down)
-    lead = (f"Textele care bifează „{labels[up[0]]}” au ținut publicul mai mult" if up
+    # Credit a criterion only if it really correlated positively with retention: zero-sum rebalancing can
+    # raise a weight whose own correlation was negative, and the sentence must not claim more than the data.
+    credited = [k for k in up if raw[k] > 0]
+    lead = (f"Textele care bifează „{labels[credited[0]]}” au ținut publicul mai mult" if credited
             else "Textele au contat altfel decât presupune modelul implicit")
     changes.append(f"{lead}: greutățile din nota pentru text s-au mutat ({moves}; totalul rămâne 20).")
 

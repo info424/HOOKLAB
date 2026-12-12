@@ -163,7 +163,7 @@ def render(track_dir, hook, beats, style, caption, seed=0, footage=None):
            "-ss", str(hook["start_sec"]), "-t", f"{length:.3f}", "-i", str(wav),
            "-map", "0:v", "-map", "1:a",
            "-vf", f"drawtext=fontfile={_esc(FONT)}:textfile={_esc(f'{tmp}/cap.txt')}:fontsize=54:"
-                  f"fontcolor=white:borderw=5:bordercolor=black:line_spacing=10{align}:"
+                  f"fontcolor=white:borderw=5:bordercolor=black:line_spacing=10:expansion=none{align}:"
                   f"x=(w-text_w)/2:y={y},format=yuv420p",
            "-c:v", "libx264", "-preset", "superfast", "-crf", "23", "-r", str(FPS),
            "-c:a", "aac", "-b:a", "160k", "-t", f"{length:.3f}", "-movflags", "+faststart", str(out))

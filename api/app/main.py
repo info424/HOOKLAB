@@ -32,7 +32,41 @@ app.add_middleware(
     allow_headers=["*"],
 )
 store.install_demo()  # cache/demo -> data/demo on startup
-app.mount("/media", StaticFiles(directory=store.DATA), name="media")
+
+
+class MediaFiles(StaticFiles):
+    """/media serves only media files from data/: never track.json (notes), results.json (facts),
+    model.json, video.json or raw uploads."""
+    ALLOWED = (".mp4", ".mp3", ".jpg")
+
+    async def get_response(self, path, scope):
+        if not path.lower().endswith(self.ALLOWED) or os.path.basename(path).startswith("."):
+            raise StarletteHTTPException(status_code=404)
+        return await super().get_response(path, scope)
+
+
+app.mount("/media", MediaFiles(directory=store.DATA), name="media")
+
+
+# Reject oversized uploads by Content-Length before Starlette spools the whole body to disk.
+UPLOAD_LIMITS = ((re.compile(r"^/api/tracks/[^/]+/video$"), 100 * 1024 * 1024, "Video-ul are peste 100 MB."),
+                 (re.compile(r"^/api/tracks$"), 20 * 1024 * 1024, "Fișierul are peste 20 MB."),
+                 (re.compile(r"^/api/model$"), 1024 * 1024, "Fișierul CSV are peste 1 MB."))
+
+
+@app.middleware("http")
+async def upload_size_limit(request: Request, call_next):
+    if request.method == "POST":
+        for pattern, limit, msg in UPLOAD_LIMITS:
+            if pattern.match(request.url.path):
+                try:
+                    n = int(request.headers.get("content-length", "0"))
+                except ValueError:
+                    n = 0
+                if n > limit + 64 * 1024:   # multipart overhead
+                    return err(413, "TOO_LARGE", msg)
+                break
+    return await call_next(request)
 
 
 def err(status, code, msg):
@@ -170,7 +204,7 @@ def _todo():
 
 # --- v2 block A: caption edit (agent A) ---
 EDIT_SCORE_TIMEOUT = 6.0  # s; the edit holds _EDIT_LOCK, so a slow LLM must not freeze edits for 20 s
-_EDIT_LOCK = threading.Lock()  # one caption edit at a time: renders overwrite files and results.json
+_EDIT_LOCK = store.WRITE_LOCK  # one writer at a time: renders overwrite files and results.json
 
 
 def _ensure_wav(d):
@@ -263,7 +297,11 @@ def _edit(tid, vid, caption):
         # Results already re-scored under an adapted model (explicit /rescore earlier) stay on it after an edit,
         # so the edited variant is not compared on a different scale. Never applied implicitly otherwise.
         if (res.get("model") or {}).get("kind") == "adapted":
-            _apply_active_model(res, track)
+            _apply_active_model(res, track, snapshot=True)
+        else:   # default model: refresh the delta baseline so no stale "+N vs implicit" stays (fix 9)
+            for x in vs:
+                if "score_default" in x:
+                    x["score_default"] = x["score"]
         vs.sort(key=jobs.sort_key(track))
         res["winner_variant_id"] = vs[0]["variant_id"]
         res["explanation"] = scoring.explain(vs[0], vs[1:])
@@ -329,6 +367,8 @@ async def upload_video(tid: str, file: UploadFile | None = File(None), rights: s
     t = store.load(tid, "track.json") if TRACK_ID.match(tid) else None
     if not t:
         return err(404, "NOT_FOUND", "Track inexistent.")
+    if tid == "demo":   # shared by every visitor: its video is fixed (frozen in cache/demo)
+        return err(400, "BAD_VIDEO", "Piesa demo are deja video-ul ei. Încarcă propria piesă ca să adaugi un video.")
     if rights != "1":
         return err(400, "BAD_VIDEO", "Confirmă că ai drepturile asupra acestui video.")
     if file is None or not getattr(file, "filename", None):
@@ -373,9 +413,13 @@ def _parse_segments(body, video):
         if not isinstance(it, dict):
             return None, "Cerere invalidă: fiecare segment trebuie să fie un obiect."
         sid, a, b = it.get("segment_id"), it.get("start_sec"), it.get("end_sec")
-        if sid not in known or sid in seen:
+        if not isinstance(sid, str) or sid not in known or sid in seen:
             return None, f"Segment necunoscut sau repetat: {sid}."
-        if not all(isinstance(x, (int, float)) and not isinstance(x, bool) and math.isfinite(x) for x in (a, b)):
+        try:
+            ok = all(isinstance(x, (int, float)) and not isinstance(x, bool) and math.isfinite(float(x)) for x in (a, b))
+        except (OverflowError, ValueError):
+            ok = False
+        if not ok:
             return None, "start_sec și end_sec trebuie să fie numere."
         a, b = round(float(a), 2), round(float(b), 2)
         if not videos.SEG_MIN - 0.01 <= b - a <= videos.SEG_MAX + 0.01:
@@ -403,10 +447,14 @@ async def set_segments(tid: str, request: Request):
     items, msg = _parse_segments(body, t["video"])
     if msg:
         return err(400, "BAD_VIDEO", msg)
-    by_id = {s["segment_id"]: s for s in t["video"]["segments"]}
-    for sid, a, b in items:  # edit in place: ids and the v1, v2, v3 order never change
-        by_id[sid].update(start_sec=a, end_sec=b, **videos.score_segment(feats, a, b))
-    store.save(tid, "track.json", t)
+    with store.WRITE_LOCK:
+        if tid != "demo":
+            t = store.load(tid, "track.json")   # re-read under the lock
+        by_id = {s["segment_id"]: s for s in t["video"]["segments"]}
+        for sid, a, b in items:  # edit in place: ids and the v1, v2, v3 order never change
+            by_id[sid].update(start_sec=a, end_sec=b, **videos.score_segment(feats, a, b))
+        if tid != "demo":   # demo is shared by every visitor: answer with the re-score, never save it
+            store.save(tid, "track.json", t)
     return store.with_urls(t)
 # --- end block B ---
 
@@ -450,8 +498,8 @@ def reset_model():
 
 def _facts(v, track):
     """Stored re-score inputs, or derived ones for results frozen before v2 (no `facts`)."""
-    f = v.get("facts")
-    if f and "n_cuts" in f and "length" in f:
+    f = v.get("facts") or {}
+    if "n_cuts" in f and "length" in f:
         return f
     hook = next((h for h in track.get("hooks", []) if h["hook_id"] == v.get("hook_id")), {})
     length = float(v.get("duration_sec") or 0)
@@ -460,8 +508,9 @@ def _facts(v, track):
         n_cuts = len(variants.cut_points(track["beats"], hook["start_sec"], length, style["every"])) - 1
     else:  # no beats: assume a density inside the default band (1 cut per second)
         n_cuts = max(1, round(length))
-    return {"n_cuts": int(n_cuts), "length": round(length, 2), "hook_offset": 0.0,
-            "hook_score": int(hook.get("score", 0) or 0)}
+    derived = {"n_cuts": int(n_cuts), "length": round(length, 2), "hook_offset": 0.0,
+               "hook_score": int(hook.get("score", 0) or 0)}
+    return {**derived, **f}  # stored facts (caption_fracs, video_score, ...) win over derived ones
 
 
 def _rescore_variant(v, f, params):
@@ -475,9 +524,14 @@ def _rescore_variant(v, f, params):
     return total, br, reason, criteria
 
 
-def _apply_active_model(r, t):
-    """Re-score every variant in r under the active model (in place); sets score_default and r["model"]."""
-    params, info = model.load_model()
+def _apply_active_model(r, t, snapshot=False):
+    """Re-score every variant in r (in place); sets score_default, r["model"] and r["model_params"].
+    snapshot=True re-uses the params stored at the last explicit rescore (caption edit), so another
+    visitor's DELETE or CSV upload in between never flips this track's scores."""
+    if snapshot and isinstance(r.get("model_params"), dict) and r.get("model"):
+        params, info = r["model_params"], r["model"]
+    else:
+        params, info = model.load_model()
     base = model.default_params()
     for v in r["variants"]:
         f = v["facts"] = _facts(v, t)
@@ -485,7 +539,7 @@ def _apply_active_model(r, t):
         v["score"], v["score_breakdown"], v["reason"], criteria = _rescore_variant(v, f, params)
         if criteria is not None and isinstance(v.get("caption_analysis"), dict):
             v["caption_analysis"]["criteria"] = criteria  # source / edited / reason stay
-    r["model"] = info
+    r["model"], r["model_params"] = info, params
 
 
 @app.post("/api/tracks/{tid}/rescore")
@@ -493,6 +547,11 @@ def rescore(tid: str):
     t = store.load(tid, "track.json") if TRACK_ID.match(tid) else None
     if not t:
         return err(404, "NOT_FOUND", "Track inexistent.")
+    with store.WRITE_LOCK:
+        return _rescore_locked(tid, t)
+
+
+def _rescore_locked(tid, t):
     r = None if jobs.running(tid) else store.load(tid, "results.json")
     if not r or not r.get("variants"):
         return err(409, "NOT_READY", "Variantele nu sunt gata.")
