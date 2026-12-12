@@ -5,7 +5,7 @@ Goal: an HTTPS API URL for David **by hour 11**. All commands run from `api/`.
 ## Needs a human (can't be automated)
 
 1. **Railway account + `railway login`** (opens a browser). Docker isn't needed locally: Railway builds the `Dockerfile`.
-2. **`ANTHROPIC_API_KEY`**: paste it straight into `railway variables`. Never into git, chat or logs.
+2. **`GEMINI_API_KEY`** (captions; or `ANTHROPIC_API_KEY`): paste it straight into `railway variables`. Never into git, chat or logs.
 3. **David's exact Vercel production domain** (e.g. `https://hooklab.vercel.app`) for `CORS_ORIGINS`.
    Preview builds (`https://hooklab-<anything>.vercel.app`) already match the default `CORS_ORIGIN_REGEX`.
    If the Vercel project isn't named `hooklab`, set `CORS_ORIGIN_REGEX` too.
@@ -27,7 +27,7 @@ railway init                 # new project "hooklab-api"
 railway up                   # uploads api/ and builds the Dockerfile (python:3.12-slim + ffmpeg)
 railway domain               # -> https://hooklab-api-xxxx.up.railway.app
 railway variables \
-  --set "ANTHROPIC_API_KEY=..." \
+  --set "GEMINI_API_KEY=..." --set "GEMINI_MODEL=gemini-3.5-flash-lite" \
   --set "PUBLIC_BASE_URL=https://hooklab-api-xxxx.up.railway.app" \
   --set "CORS_ORIGINS=https://hooklab.vercel.app,http://localhost:3000"
 # optional: --set 'CORS_ORIGIN_REGEX=^https://hooklab(-[a-z0-9-]+)?\.vercel\.app$'

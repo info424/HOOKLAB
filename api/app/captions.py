@@ -1,4 +1,4 @@
-# app/captions.py — one Claude call for all 9 texts, with a guaranteed template fallback.
+# app/captions.py — one LLM call (Gemini or Claude) for all 9 texts, with a guaranteed template fallback.
 import json
 import logging
 import os
@@ -6,6 +6,7 @@ import re
 import unicodedata
 
 import anthropic
+import httpx
 
 log = logging.getLogger("hooklab.captions")
 
@@ -135,11 +136,63 @@ def _final_text(resp):
     return "".join(b.text for b in blocks[last_fb + 1:] if getattr(b, "type", None) == "text")
 
 
+GEMINI_DEFAULT_MODEL = "gemini-3.5-flash-lite"
+GEMINI_URL = "https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
+GEMINI_TIMEOUT = 20.0
+
+
+def provider():
+    """'gemini' | 'claude' | 'template'. CAPTIONS_PROVIDER forces one; otherwise the first key found."""
+    forced = os.environ.get("CAPTIONS_PROVIDER", "").strip().lower()
+    has_gemini = bool(os.environ.get("GEMINI_API_KEY"))
+    has_claude = client is not None and bool(os.environ.get("ANTHROPIC_API_KEY") or os.environ.get("ANTHROPIC_AUTH_TOKEN"))
+    if forced == "gemini":
+        return "gemini" if has_gemini else "template"
+    if forced == "claude":
+        return "claude" if has_claude else "template"
+    if forced == "template":
+        return "template"
+    return "gemini" if has_gemini else ("claude" if has_claude else "template")
+
+
+def _gemini_items(prompt):
+    """One Gemini generateContent call with JSON-schema output. Returns the raw items or None."""
+    model = os.environ.get("GEMINI_MODEL") or GEMINI_DEFAULT_MODEL
+    r = httpx.post(GEMINI_URL.format(model=model), timeout=GEMINI_TIMEOUT,
+                   headers={"x-goog-api-key": os.environ["GEMINI_API_KEY"]},
+                   json={"contents": [{"role": "user", "parts": [{"text": prompt}]}],
+                         "generationConfig": {"responseMimeType": "application/json",
+                                              "responseJsonSchema": SCHEMA, "temperature": 0.9}})
+    if r.status_code != 200:
+        log.warning("captions: gemini HTTP %s", r.status_code)
+        return None
+    cands = r.json().get("candidates") or []
+    if not cands or cands[0].get("finishReason") != "STOP":   # SAFETY, MAX_TOKENS, ...: don't trust it
+        log.warning("captions: gemini finishReason=%s", cands[0].get("finishReason") if cands else None)
+        return None
+    text = "".join(p.get("text", "") for p in (cands[0].get("content") or {}).get("parts") or [])
+    return json.loads(text).get("items")
+
+
+def _claude_items(prompt):
+    resp = client.beta.messages.create(
+        model=MODEL, max_tokens=4000,
+        betas=["server-side-fallback-2026-07-01"], fallbacks="default",   # refusal => other model, same call
+        output_config={"effort": "low", "format": {"type": "json_schema", "schema": SCHEMA}},
+        messages=[{"role": "user", "content": prompt}],
+    )
+    if resp.stop_reason != "end_turn":   # refusal, max_tokens, ...: output can't be trusted
+        log.warning("captions: stop_reason=%s, using templates", resp.stop_reason)
+        return None
+    return json.loads(_final_text(resp)).get("items")
+
+
 def make(track, hook_ids):
     """Never raises: any problem returns the Romanian templates so the demo never waits on the network."""
     try:
         hook_ids = _unique(hook_ids or [])
-        if client is None or not (os.environ.get("ANTHROPIC_API_KEY") or os.environ.get("ANTHROPIC_AUTH_TOKEN")):
+        which = provider()
+        if which == "template":
             return template(track, hook_ids)
         hooks = [h for h in track["hooks"] if h["hook_id"] in hook_ids]
         prompt = (
@@ -153,18 +206,10 @@ def make(track, hook_ids):
             f"Stiluri: {json.dumps(STYLE_HINT, ensure_ascii=False)}. "
             "Nu menționa și nu imita niciun artist real, nici numele, vocea sau stilul lui."
         )
-        resp = client.beta.messages.create(
-            model=MODEL, max_tokens=4000,
-            betas=["server-side-fallback-2026-07-01"], fallbacks="default",   # refusal => other model, same call
-            output_config={"effort": "low", "format": {"type": "json_schema", "schema": SCHEMA}},
-            messages=[{"role": "user", "content": prompt}],
-        )
-        if resp.stop_reason != "end_turn":   # refusal, max_tokens, ...: output can't be trusted
-            log.warning("captions: stop_reason=%s, using templates", resp.stop_reason)
-            return template(track, hook_ids)
-        items = _sanitize(json.loads(_final_text(resp)).get("items"), hook_ids)
+        raw = _gemini_items(prompt) if which == "gemini" else _claude_items(prompt)
+        items = _sanitize(raw, hook_ids) if raw is not None else None
         if items is None:
-            log.warning("captions: incomplete model output, using templates")
+            log.warning("captions: no usable %s output, using templates", which)
             return template(track, hook_ids)
         return items
     except Exception as e:   # the demo must not depend on the network
