@@ -1,5 +1,9 @@
-import type { Track, Job, Results } from "./types";
-import { mockTrack, mockStart, mockJob, mockResults } from "./mock";
+import type { Track, Job, Results, ModelInfo, SegmentEdit } from "./types";
+import {
+  mockTrack, mockStart, mockJob, mockResults,
+  mockEditCaption, mockTrackWithVideo, mockSetSegments,
+  mockGetModel, mockSetModel, mockResetModel, mockRescore,
+} from "./mock";
 
 const BASE = (process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000").replace(/\/+$/, "");
 export const MOCK = process.env.NEXT_PUBLIC_USE_MOCK === "1";
@@ -57,4 +61,52 @@ export async function getJob(jobId: string): Promise<Job> {
 export async function getResults(id: string): Promise<Results> {
   if (MOCK) return mockResults();
   return req<Results>(`/api/tracks/${id}/results`);
+}
+
+// ---- v2 (CONTRACT.md "v2 additions") ----
+
+export async function editCaption(trackId: string, variantId: string, caption: string): Promise<Results> {
+  if (MOCK) { await wait(1200); return mockEditCaption(variantId, caption); }
+  return req<Results>(`/api/tracks/${trackId}/variants/${variantId}`, {
+    method: "PATCH", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ caption }),
+  });
+}
+
+export async function uploadVideo(trackId: string, file: File): Promise<Track> {
+  if (MOCK) { await wait(2000); return mockTrackWithVideo(); }
+  const fd = new FormData();
+  fd.append("file", file); fd.append("rights", "1");  // UI requires the rights checkbox before calling
+  return req<Track>(`/api/tracks/${trackId}/video`, { method: "POST", body: fd });
+}
+
+export async function setSegments(trackId: string, segments: SegmentEdit[]): Promise<Track> {
+  if (MOCK) { await wait(200); return mockSetSegments(segments); }
+  return req<Track>(`/api/tracks/${trackId}/video/segments`, {
+    method: "PUT", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ segments }),
+  });
+}
+
+export async function getModel(): Promise<ModelInfo> {
+  if (MOCK) return mockGetModel();
+  return req<ModelInfo>("/api/model");
+}
+
+// Pass a CSV file, or nothing to load the bundled sample data.
+export async function uploadModel(file?: File): Promise<ModelInfo> {
+  if (MOCK) { await wait(600); return mockSetModel(!file); }
+  const fd = new FormData();
+  if (file) fd.append("file", file); else fd.append("sample", "1");
+  return req<ModelInfo>("/api/model", { method: "POST", body: fd });
+}
+
+export async function resetModel(): Promise<ModelInfo> {
+  if (MOCK) return mockResetModel();
+  return req<ModelInfo>("/api/model", { method: "DELETE" });
+}
+
+export async function rescore(trackId: string): Promise<Results> {
+  if (MOCK) { await wait(200); return mockRescore(); }
+  return req<Results>(`/api/tracks/${trackId}/rescore`, { method: "POST" });
 }

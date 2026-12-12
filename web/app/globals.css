@@ -46,3 +46,14 @@ kbd {
 @media (prefers-reduced-motion: reduce) {
   .pop-in { animation: none; }
 }
+
+/* "Ecran complet" (key F): fit the whole app to this screen's width AND height.
+   The layout is designed at 1280x720 with a 16px root; here the root scales with whichever runs out first
+   (16px / 1280px = 1.25vw, 16px / 720px = 2.2222vh), so 1920x1080 gets 24px, a 1440x900 laptop 18px and a
+   3440x1440 ultrawide 32px. Never below 16px, so text-lg stays >= 18px (projector rule). */
+html.fit {
+  font-size: clamp(16px, min(1.25vw, 2.2222vh), 40px);
+}
+html.fit main {
+  max-width: none;
+}
