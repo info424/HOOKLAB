@@ -615,12 +615,37 @@ def _ai_side(fracs, reason, source):
     return {"points": total, "criteria": ca["criteria"], "reason": ca["reason"]}
 
 
+def _mem_mb():
+    """Memory of this container in MB, for the hidden diagnostics panel: the API process now, and the
+    container's use / peak / limit from cgroup (Linux only; None where a value can't be read). A 1080p video
+    upload got the whole API killed on a small Railway container, and nothing else showed how close it runs."""
+    def read(*paths):
+        for path in paths:
+            try:
+                raw = Path(path).read_text().strip()
+                return None if raw == "max" else int(raw) // (1024 * 1024)
+            except (OSError, ValueError):
+                continue
+        return None
+    try:
+        rss = int(Path("/proc/self/statm").read_text().split()[1]) * os.sysconf("SC_PAGE_SIZE") // (1024 * 1024)
+    except (OSError, ValueError, IndexError):
+        rss = None
+    limit = read("/sys/fs/cgroup/memory.max", "/sys/fs/cgroup/memory/memory.limit_in_bytes")
+    if limit is not None and limit > 1024 * 1024:   # "no limit" shows up as a huge number on cgroup v1
+        limit = None
+    return {"process": rss,
+            "used": read("/sys/fs/cgroup/memory.current", "/sys/fs/cgroup/memory/memory.usage_in_bytes"),
+            "peak": read("/sys/fs/cgroup/memory.peak", "/sys/fs/cgroup/memory/memory.max_usage_in_bytes"),
+            "limit": limit}
+
+
 @app.get("/api/ai")
 def ai_status():
     p = captions.provider()
     return {"provider": p, "model": _ai_model(p),
             "scoring": "ai" if p == "gemini" else "rules",   # only Gemini scores captions; the rest use rules
-            "last": _AI_TEST["last"]}
+            "last": _AI_TEST["last"], "mem_mb": _mem_mb()}
 
 
 def _ai_test(caption):

@@ -22,7 +22,11 @@ def check_side(side):
 def test_status_without_key():
     r = client.get("/api/ai")
     assert r.status_code == 200
-    assert r.json() == {"provider": "template", "model": None, "scoring": "rules", "last": None}
+    d = r.json()
+    mem = d.pop("mem_mb")
+    assert d == {"provider": "template", "model": None, "scoring": "rules", "last": None}
+    assert set(mem) == {"process", "used", "peak", "limit"}
+    assert all(v is None or (isinstance(v, int) and v >= 0) for v in mem.values())
 
 
 def test_test_without_key_reports_rules_only():
