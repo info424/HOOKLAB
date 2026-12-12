@@ -1,12 +1,15 @@
 "use client";
 // ONE screen, three states: upload -> hooks -> variants. No routing, no state library.
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { Track, Job, Results } from "@/lib/types";
+import type { Track, Job, Results, ModelInfo } from "@/lib/types";
 import * as api from "@/lib/api";
 import UploadPanel from "@/components/UploadPanel";
 import HookWaveform, { type HookWaveformHandle } from "@/components/HookWaveform";
+import VideoTimeline from "@/components/VideoTimeline";
 import VariantGrid from "@/components/VariantGrid";
 import WinnerPanel from "@/components/WinnerPanel";
+import DataUploadCard from "@/components/DataUploadCard";
+import FeedbackLoop from "@/components/FeedbackLoop"; // v2 F
 
 type Stage = "upload" | "hooks" | "variants";
 
@@ -24,6 +27,7 @@ export default function Home() {
   const pollId = useRef(0);                 // ignores poll responses that arrive after stopPoll
   const runId = useRef(0);                  // ignores responses that arrive after "New track"
   const wave = useRef<HookWaveformHandle>(null);
+  const [loopOpen, setLoopOpen] = useState(false); // v2 F
 
   const stopPoll = () => { pollId.current++; if (timer.current) clearTimeout(timer.current); timer.current = null; };
 
@@ -114,9 +118,26 @@ export default function Home() {
   useEffect(() => () => stopPoll(), []);
 
   // The winner appears on top by itself (click 5): bring it into view when it lands.
+  // Only on first arrival: caption edits and model re-scores replace results without scrolling.
+  const hasResults = !!results;
   useEffect(() => {
-    if (results) document.getElementById("winner")?.scrollIntoView({ behavior: "smooth", block: "start" });
-  }, [results]);
+    if (hasResults) document.getElementById("winner")?.scrollIntoView({ behavior: "smooth", block: "start" });
+  }, [hasResults]);
+
+  // ---- v2 scoring (agent D): caption edits and the scoring model ----
+  const [model, setModel] = useState<ModelInfo | null>(null);
+  const modelLoaded = useRef(false);
+  // Replace results after a caption edit or a re-score; ignored if the user moved to another track meanwhile.
+  const applyResults = useCallback((r: Results) => {
+    setResults((prev) => (prev && prev.track_id === r.track_id ? r : prev));
+  }, []);
+  // Load the active model once, the first time the model card is on screen.
+  useEffect(() => {
+    if (stage === "upload" || modelLoaded.current) return;
+    modelLoaded.current = true;
+    api.getModel().then(setModel).catch(() => { modelLoaded.current = false; });
+  }, [stage]);
+  // ---- end v2 scoring ----
 
   // Stage shortcuts for the operator: D demo, 1/2/3 hooks, G generate, N new track, Esc stop audio.
   const keys = useRef({ stage, busy, failed, onDemo, onGenerate, reset });
@@ -136,6 +157,17 @@ export default function Home() {
     return () => window.removeEventListener("keydown", h);
   }, []);
 
+  // v2 F: L opens the feedback-loop view (FeedbackLoop closes itself on Escape or L).
+  useEffect(() => {
+    const h = (e: KeyboardEvent) => {
+      if (e.metaKey || e.ctrlKey || e.altKey || (e.target as HTMLElement).closest("input, textarea")) return;
+      if (e.key === "l" || e.key === "L") setLoopOpen(true);
+    };
+    window.addEventListener("keydown", h);
+    return () => window.removeEventListener("keydown", h);
+  }, []);
+  // end v2 F
+
   return (
     <main className="mx-auto w-full max-w-[min(100%,120rem)] px-4 py-4 sm:px-8 sm:py-6">
       <header className="mb-6 flex items-center justify-between gap-4">
@@ -144,6 +176,11 @@ export default function Home() {
         </button>
         <div className="flex items-center gap-4">
           {api.MOCK && <span className="hidden sm:inline rounded-md border border-line px-2 py-1 text-base text-mute whitespace-nowrap">date mock</span>}
+          {/* v2 F */}
+          <button className="whitespace-nowrap rounded-xl bg-line px-4 py-2 text-lg hover:bg-[#3a3a3a]" onClick={() => setLoopOpen(true)}>
+            Cum învață <kbd>L</kbd>
+          </button>
+          {/* end v2 F */}
           {stage !== "upload" && (
             <button className="whitespace-nowrap rounded-xl bg-line px-4 py-2 text-lg hover:bg-[#3a3a3a]" onClick={reset}>
               Piesă nouă <kbd>N</kbd>
@@ -177,15 +214,24 @@ export default function Home() {
       )}
 
       {stage === "upload" && <UploadPanel busy={busy} onUpload={onUpload} onDemo={onDemo} />}
+      {/* v2 E: video timeline */}
+      {stage !== "upload" && track && (
+        <VideoTimeline track={track} onTrack={setTrack} compact={stage === "variants"} />
+      )}
       {stage !== "upload" && track && (
         <HookWaveform ref={wave} track={track} onGenerate={onGenerate} busy={busy} compact={stage === "variants"} />
       )}
       {stage === "variants" && job && (
         <>
-          {results && <WinnerPanel results={results} />}
-          <VariantGrid job={job} results={results} />
+          {results && <WinnerPanel results={results} model={model} onResults={applyResults} />}
+          <VariantGrid job={job} results={results} onResults={applyResults} />
         </>
       )}
+      {/* v2 scoring (agent D): model card sits below the grid, out of the 6-click path */}
+      {stage !== "upload" && track && (
+        <DataUploadCard trackId={results?.track_id ?? null} model={model} onModel={setModel} onResults={applyResults} />
+      )}
+      {loopOpen && <FeedbackLoop onClose={() => setLoopOpen(false)} /> /* v2 F */}
     </main>
   );
 }
