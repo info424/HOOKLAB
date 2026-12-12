@@ -125,7 +125,8 @@ def render(track_dir, hook, beats, style, caption, seed=0):
             ff(*pre, "-i", str(clip), "-an",
                "-vf", f"scale=720:1280:force_original_aspect_ratio=increase,crop=720:1280,setsar=1,fps={FPS}",
                "-frames:v", str(frames), "-pix_fmt", "yuv420p",
-               "-c:v", "libx264", "-preset", "veryfast", "-crf", "23", p)
+               # throwaway intermediate, re-encoded below: cheapest preset, high quality so nothing is lost
+               "-c:v", "libx264", "-preset", "ultrafast", "-crf", "18", p)
             parts.append(p)
         Path(f"{tmp}/list.txt").write_text("".join(f"file '{p}'\n" for p in parts), encoding="utf-8")
         Path(f"{tmp}/cap.txt").write_text("\n".join(textwrap.wrap(caption, 20)),  # textfile = no escaping
@@ -138,7 +139,7 @@ def render(track_dir, hook, beats, style, caption, seed=0):
            "-vf", f"drawtext=fontfile={_esc(FONT)}:textfile={_esc(f'{tmp}/cap.txt')}:fontsize=54:"
                   f"fontcolor=white:borderw=5:bordercolor=black:line_spacing=10{align}:"
                   f"x=(w-text_w)/2:y={y},format=yuv420p",
-           "-c:v", "libx264", "-preset", "veryfast", "-crf", "23", "-r", str(FPS),
+           "-c:v", "libx264", "-preset", "superfast", "-crf", "23", "-r", str(FPS),
            "-c:a", "aac", "-b:a", "160k", "-t", f"{length:.3f}", "-movflags", "+faststart", str(out))
     ff("-ss", "0.5", "-i", str(out), "-frames:v", "1", "-vf", "scale=360:640", "-q:v", "3",
        str(out.with_suffix(".jpg")))

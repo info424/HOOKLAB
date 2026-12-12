@@ -121,7 +121,8 @@ const HookWaveform = forwardRef<HookWaveformHandle, Props>(function HookWaveform
 });
 
 function fmt(s: number) {
-  const m = Math.floor(s / 60), r = Math.floor(s % 60);
+  const t = Math.round(s);                  // nearest second: 12.98 s shows as 0:13, 59.6 s as 1:00
+  const m = Math.floor(t / 60), r = t % 60;
   return `${m}:${String(r).padStart(2, "0")}`;
 }
 
