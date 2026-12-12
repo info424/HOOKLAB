@@ -1,5 +1,6 @@
 "use client";
 import { useState } from "react";
+import Link from "next/link";
 import type { ModelInfo, Results } from "@/lib/types";
 import { STYLE_NAME } from "@/lib/labels";
 import { copyText, downloadFile } from "@/lib/download";
@@ -78,6 +79,11 @@ export default function WinnerPanel({ results, onResults }: {
             {copied ? "Copiat ✓" : "Copiază textul postării"}
           </button>
         </div>
+        {/* Beach Please Wrapped entry: secondary, not yellow */}
+        <Link href={`/wrapped?track=${encodeURIComponent(results.track_id)}&hook=${encodeURIComponent(w.hook_id)}`}
+          className="mt-3 self-start rounded-xl border-2 border-line px-5 py-3 text-xl hover:border-[#555]">
+          Trimite hook-ul la fani → Beach, Please! Wrapped
+        </Link>
         {failedUrl === w.video_url && (
           <p role="alert" className="mt-3 text-lg">
             Descărcarea nu a mers.{" "}
