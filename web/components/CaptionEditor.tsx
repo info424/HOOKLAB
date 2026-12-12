@@ -15,7 +15,7 @@ export default function CaptionEditor({ trackId, v, onResults, label = "EditeazÄ
   const area = useRef<HTMLTextAreaElement>(null);
   const hideTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  useEffect(() => { if (open) area.current?.focus(); }, [open]);
+  useEffect(() => { if (open) { area.current?.focus(); area.current?.select(); } }, [open]);  // typing replaces the old text
   useEffect(() => () => { if (hideTimer.current) clearTimeout(hideTimer.current); }, []);
 
   const clean = text.trim();

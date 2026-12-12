@@ -82,7 +82,7 @@ export default function FeedbackLoop({ onClose }: { onClose: () => void }) {
               Cum învață HOOK<span className="text-hi">LAB</span>
             </h2>
             <p className="mt-1 text-[clamp(1.15rem,1.6vw,1.7rem)] text-mute">
-              De la câștigătorul prezis la câștigătorul măsurat.
+              De la câștigătorul ales după scor la câștigătorul măsurat.
             </p>
           </div>
           <button ref={closeBtn} onClick={onClose}

@@ -10,9 +10,9 @@ import CaptionCriteria from "./CaptionCriteria";
 
 const PARTS = [["hook", "Hook", 30], ["length", "Durată", 25], ["cut_density", "Ritm", 25], ["caption", "Text", 20]] as const;
 
-export default function WinnerPanel({ results, model, onResults }: {
+export default function WinnerPanel({ results, onResults }: {
   results: Results;
-  model?: ModelInfo | null;             // v2: active scoring model (badge)
+  model?: ModelInfo | null;             // v2: unused; the badge shows results.model (what the scores used)
   onResults?: (r: Results) => void;     // v2: caption edit replaces the results
 }) {
   const w = results.variants.find((v) => v.variant_id === results.winner_variant_id) ?? results.variants[0];
@@ -38,7 +38,8 @@ export default function WinnerPanel({ results, model, onResults }: {
       <div className="flex flex-col">
         <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
           <p className="text-xl text-mute">Varianta câștigătoare · {w.hook_id} · {STYLE_NAME[w.style] ?? w.style}</p>
-          {(model || results.model) && <ModelBadge model={model ?? results.model} />}
+          {/* the model these results were scored with, never the global one (it may differ until a rescore) */}
+          <ModelBadge model={results.model} />
         </div>
         <div className="flex flex-wrap items-end gap-x-4 gap-y-1">
           <p className="font-display text-[clamp(4rem,8vw,8rem)] font-bold leading-none text-hi">

@@ -24,13 +24,6 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 from . import captions, hooks, jobs, model, rubric, scoring, store, variants, videos
 
 app = FastAPI(title="HOOKLAB")
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=[o.strip() for o in os.getenv("CORS_ORIGINS", "http://localhost:3000").split(",") if o.strip()],
-    allow_origin_regex=os.getenv("CORS_ORIGIN_REGEX", r"^https://hooklab(-[a-z0-9-]+)?\.vercel\.app$"),
-    allow_methods=["*"],
-    allow_headers=["*"],
-)
 store.install_demo()  # cache/demo -> data/demo on startup
 
 
@@ -67,6 +60,17 @@ async def upload_size_limit(request: Request, call_next):
                     return err(413, "TOO_LARGE", msg)
                 break
     return await call_next(request)
+
+
+# Added last = outermost, so every response (including the 413 above) carries the CORS headers and the
+# browser can read the Romanian error message.
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=[o.strip() for o in os.getenv("CORS_ORIGINS", "http://localhost:3000").split(",") if o.strip()],
+    allow_origin_regex=os.getenv("CORS_ORIGIN_REGEX", r"^https://hooklab(-[a-z0-9-]+)?\.vercel\.app$"),
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
 
 
 def err(status, code, msg):
@@ -175,7 +179,8 @@ async def start_variants(tid: str, request: Request):
     if e:
         return e
     try:
-        return jobs.start(t, hook_ids)  # "demo" -> a job already "done", from the cache
+        # in a worker thread: the demo reset takes store.WRITE_LOCK, which a caption edit may hold for seconds
+        return await run_in_threadpool(jobs.start, t, hook_ids)  # "demo" -> a job already "done", from the cache
     except jobs.DemoNotCached:
         return err(409, "NOT_READY", "Rezultatele piesei demo nu sunt în cache.")
 
@@ -237,8 +242,23 @@ def _rerender(d, hook, beats, style, caption, footage=None):
         shutil.rmtree(tmp, ignore_errors=True)
 
 
+def _prescore(tid, vid, caption):
+    """Score the captions the edit will need BEFORE taking the lock (the LLM call can take up to
+    EDIT_SCORE_TIMEOUT), so the lock only covers the render and the write. Keyed by (text, hook label)."""
+    track, res = store.load(tid, "track.json"), store.load(tid, "results.json")
+    if not track or not res or not res.get("variants"):
+        return {}
+    hooks_by_id = {h["hook_id"]: h for h in track.get("hooks") or []}
+    items = [{"caption": caption if x.get("variant_id") == vid else x.get("caption", ""),
+              "hook": hooks_by_id.get(x.get("hook_id"))}
+             for x in res["variants"] if x.get("variant_id") == vid or not x.get("caption_analysis")]
+    scored = captions.score_captions(items, timeout=EDIT_SCORE_TIMEOUT)
+    return {(it["caption"], (it["hook"] or {}).get("label")): sc for it, sc in zip(items, scored)}
+
+
 def _edit(tid, vid, caption):
     """Blocking part of the caption edit (scoring call + ffmpeg). Returns Results or an error response."""
+    pre = _prescore(tid, vid, caption)
     with _EDIT_LOCK:
         track = store.load(tid, "track.json")
         res = store.load(tid, "results.json")
@@ -253,9 +273,10 @@ def _edit(tid, vid, caption):
         # Score the edited caption, plus any older variant that has no rubric yet (frozen demo from v1),
         # so every caption in the list is on the same 20-point rubric. One batch, one LLM call at most.
         todo = [v] + [x for x in vs if x is not v and not x.get("caption_analysis")]
-        scored = captions.score_captions([{"caption": caption if x is v else x.get("caption", ""),
-                                           "hook": hooks_by_id.get(x.get("hook_id"))} for x in todo],
-                                         timeout=EDIT_SCORE_TIMEOUT)
+        def _scored(x):   # pre-scored outside the lock; anything new since then gets the fast rules score
+            text, hook_x = (caption if x is v else x.get("caption", "")), hooks_by_id.get(x.get("hook_id"))
+            return pre.get((text, (hook_x or {}).get("label"))) or captions._rules(text, hook_x)
+        scored = [_scored(x) for x in todo]
         for x, (fracs, why, source) in zip(todo, scored):
             ca, cap_total = captions.analysis(fracs, why, source, edited=x is v or bool(
                 (x.get("caption_analysis") or {}).get("edited")))
@@ -447,6 +468,11 @@ async def set_segments(tid: str, request: Request):
     items, msg = _parse_segments(body, t["video"])
     if msg:
         return err(400, "BAD_VIDEO", msg)
+    return await run_in_threadpool(_set_segments, tid, t, feats, items)
+
+
+def _set_segments(tid, t, feats, items):
+    """Blocking part (takes store.WRITE_LOCK): runs in a worker thread, never on the event loop."""
     with store.WRITE_LOCK:
         if tid != "demo":
             t = store.load(tid, "track.json")   # re-read under the lock

@@ -75,7 +75,9 @@ function Timeline({ trackId, video, compact, wide }: { trackId: string; video: T
   const box = useRef<HTMLDivElement>(null);
   const drag = useRef<{ id: string; mode: Mode; x0: number; s0: number; e0: number; s: number; e: number } | null>(null);
   const [dragging, setDragging] = useState<string | null>(null);
-  const editable = dur >= MIN;
+  // Not draggable on the results screen (compact): moving a segment there would not change the clips.
+  const editable = dur >= MIN && !compact;
+  const [active, setActive] = useState<string | null>(null);   // last touched segment stays on top
 
   const place = (id: string, s: number, e: number) =>
     setSegs((prev) => prev.map((p) => (p.segment_id === id ? { ...p, start_sec: s, end_sec: e } : p)));
@@ -103,7 +105,7 @@ function Timeline({ trackId, video, compact, wide }: { trackId: string; video: T
     e.preventDefault(); e.stopPropagation();
     e.currentTarget.setPointerCapture(e.pointerId);
     drag.current = { id: seg.segment_id, mode, x0: e.clientX, s0: seg.start_sec, e0: seg.end_sec, s: seg.start_sec, e: seg.end_sec };
-    setDragging(seg.segment_id);
+    setDragging(seg.segment_id); setActive(seg.segment_id);
   };
   const move = (e: RPointerEvent<HTMLElement>) => {
     const d = drag.current, w = box.current?.getBoundingClientRect().width;
@@ -166,21 +168,25 @@ function Timeline({ trackId, video, compact, wide }: { trackId: string; video: T
             <div key={s.segment_id}
               role="group" aria-label={`Segment ${s.segment_id}, ${fmt(s.start_sec)}–${fmt(s.end_sec)}, scor ${s.score}`}
               onPointerDown={(e) => down(e, s, "move")} onPointerMove={move} onPointerUp={up} onPointerCancel={up}
-              className={`absolute inset-y-0 ${editable ? "cursor-grab active:cursor-grabbing" : ""} ${dragging === s.segment_id ? "z-20" : "z-10"}`}
+              className={`absolute inset-y-0 ${editable ? "cursor-grab active:cursor-grabbing" : ""} ${dragging === s.segment_id || active === s.segment_id ? "z-20" : "z-10"}`}
               style={{ left: pct(s.start_sec), width: pct(s.end_sec - s.start_sec), background: c.fill,
                        borderTop: `4px solid ${c.edge}`, borderBottom: `4px solid ${c.edge}` }}>
               <span className="pointer-events-none absolute left-1/2 top-1 -translate-x-1/2 whitespace-nowrap rounded-md bg-black/75 px-2 text-lg font-bold">
                 {s.segment_id} · {s.score}{pending[s.segment_id] ? " …" : ""}
               </span>
-              {editable && (["start", "end"] as const).map((m) => (
-                <span key={m} onPointerDown={(e) => down(e, s, m)} aria-hidden
-                  className={`absolute inset-y-0 z-10 flex w-6 cursor-ew-resize items-center justify-center ${m === "start" ? "left-0 -translate-x-1/2" : "right-0 translate-x-1/2"}`}>
-                  <span className="h-3/5 w-3 rounded-full border-2 border-black/60" style={{ background: c.edge }} />
-                </span>
-              ))}
             </div>
           );
         })}
+        {/* Handles in a second layer above every segment body: segments overlap (the demo's do on purpose),
+            so a handle inside a body could be covered by the next segment. */}
+        {editable && segs.flatMap((s, i) => (["start", "end"] as const).map((m) => (
+          <span key={`${s.segment_id}-${m}`} aria-hidden
+            onPointerDown={(e) => down(e, s, m)} onPointerMove={move} onPointerUp={up} onPointerCancel={up}
+            className="absolute inset-y-0 z-30 flex w-6 -translate-x-1/2 cursor-ew-resize items-center justify-center"
+            style={{ left: pct(m === "start" ? s.start_sec : s.end_sec) }}>
+            <span className="h-3/5 w-3 rounded-full border-2 border-black/60" style={{ background: SEG[i % 3].edge }} />
+          </span>
+        )))}
       </div>
       <div className="mt-1 flex justify-between text-lg text-mute"><span>0:00</span><span>{Math.floor(Math.round(dur) / 60)}:{String(Math.round(dur) % 60).padStart(2, "0")}</span></div>
 

@@ -129,3 +129,11 @@ def test_freeze_strips_query_and_model(tmp_path):
     out = json.loads((dst / "results.json").read_text(encoding="utf-8"))
     assert "model" not in out and "model_params" not in out
     assert all("?" not in v["video_url"] and "score_default" not in v for v in out["variants"])
+
+
+def test_413_carries_cors_headers():
+    """Final gate: the browser must be able to read the size error (CORS outermost)."""
+    r = client.post("/api/tracks/demo/video", content=b"x",
+                    headers={"content-length": str(130 * 1024 * 1024), "origin": "http://localhost:3000",
+                             "content-type": "multipart/form-data; boundary=x"})
+    assert r.status_code == 413 and r.headers.get("access-control-allow-origin") == "http://localhost:3000"
