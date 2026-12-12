@@ -23,11 +23,11 @@ Live API: `https://api-production-9910be19.up.railway.app` (Railway, project `ho
 4. **Live uploads don't survive a restart.** Jobs live in memory and the Railway disk is
    ephemeral, so a restart or redeploy loses uploaded tracks. The demo track is in the image
    and always survives.
-5. **Vercel isn't connected yet (David).** On Vercel set
-   `NEXT_PUBLIC_API_URL=https://api-production-9910be19.up.railway.app` and
-   `NEXT_PUBLIC_USE_MOCK=0`, then redeploy (these variables are read at build time). If the
-   production domain isn't exactly `https://hooklab.vercel.app`, Daniel must add the real domain to
-   `CORS_ORIGINS` on Railway. Branch previews `hooklab-*.vercel.app` are already allowed.
+5. **Vercel is connected.** Public site: `https://hooklab-inky.vercel.app` (Vercel team
+   `teamfs-projects`, project `hooklab`, deployed from `web/` with `vercel deploy --prod`).
+   `NEXT_PUBLIC_API_URL` points to the Railway API and `NEXT_PUBLIC_USE_MOCK=0` (Production and Preview).
+   CORS on Railway allows it through the `hooklab-*.vercel.app` pattern. Vercel only builds a deploy if
+   the latest commit's author email is a member of the team, so commit with that email before deploying.
 6. **Hook times in the UI: fixed 2026-12-12.** Times now round to the nearest second (12.98 s shows as
    0:13, matching Andrei's timestamps).
 7. **Fallbacks if things break on stage:** the "Folosește piesa demo" button, then the API on
