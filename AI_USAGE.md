@@ -30,3 +30,14 @@ HACKSTAGE rules ask every team to declare where AI was used. This is the whole p
 - The b-roll is filmed by the team.
 - The sample CSV (`web/public/sample/hooklab-sample.csv`) is made-up data, labelled as such.
 - Mock placeholder media in `web/public/mock/` is synthetic (ffmpeg tones and coloured boxes).
+
+## Beach Please Wrapped (2026-12-12)
+
+- Code (`api/app/wrapped.py`, the `/wrapped` page and components) was written by Claude Code agents
+  (`claude-opus-5-5`) from Andrei's plan, reviewed by a second Claude Code session and the team.
+- The persona line, post text and hashtags of a fan's Wrapped come from the same provider as captions
+  (Gemini `gemini-3.5-flash-lite` on Railway; Claude if only its key is set); without a key, or on any error or
+  under load, they come from `api/assets/wrapped/personas.json` and fixed Romanian text.
+- The persona itself is a fixed rule (not AI); stats are computed from the picked sets. The video is a montage
+  of approved real concert footage (wide shots, no recognizable faces) on the track's hook: no AI-generated
+  image, face or voice. Every video and page carries "Generat cu AI · HOOKLAB".
