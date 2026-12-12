@@ -156,7 +156,9 @@ def test_short_video_keeps_some_spacing(duration):
 
 
 def test_ffmpeg_threads_are_capped(tmp_path, monkeypatch):
-    """The analysis must not size ffmpeg's thread pools from the host's core count (memory on Railway)."""
+    """The analysis is three simple passes (no split graph that queues full-size frames), and none of them
+    sizes ffmpeg's thread pools from the host's core count (memory on Railway)."""
+    src = make_video(tmp_path / "wide.mp4", size="1280x720", parts=(("testsrc2", 6),))
     seen = []
     real = videos.subprocess.run
 
@@ -165,9 +167,12 @@ def test_ffmpeg_threads_are_capped(tmp_path, monkeypatch):
         return real(cmd, *a, **k)
 
     monkeypatch.setattr(videos.subprocess, "run", spy)
-    src = make_video(tmp_path / "wide.mp4", size="1280x720", parts=(("testsrc2", 6),))
     videos.analyze_video(src, tmp_path)
-    cmd = next(c for c in seen if c[0] == "ffmpeg" and "pipe:1" in c)   # the analysis pass
-    assert cmd.count("-threads") == 2 and "-filter_complex_threads" in cmd
-    assert cmd[cmd.index("-threads") + 1] == videos.FF_THREADS == "2"
-    assert cmd.index("-threads") < cmd.index("-i")            # decoder threads are capped too
+    passes = [c for c in seen if c[0] == "ffmpeg"]
+    assert len(passes) == 3
+    for cmd in passes:
+        assert "-filter_complex" not in cmd and "split" not in " ".join(cmd)
+        assert cmd[cmd.index("-threads") + 1] == videos.FF_THREADS == "2"
+        assert cmd.index("-threads") < cmd.index("-i")            # decoder threads are capped
+    assert passes[0].count("-threads") == 2                        # and so is the x264 encoder
+    assert passes[2][passes[2].index("-i") + 1].endswith(".mp4") and "pipe:1" in passes[2]   # analysis reads the proxy
