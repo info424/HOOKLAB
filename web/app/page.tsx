@@ -1,8 +1,9 @@
 "use client";
 // ONE screen, three states: upload -> hooks -> variants. No routing, no state library.
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { Track, Job, Results, ModelInfo } from "@/lib/types";
 import * as api from "@/lib/api";
+import { fitMode } from "@/lib/fitMode"; // v2 H
 import UploadPanel from "@/components/UploadPanel";
 import HookWaveform, { type HookWaveformHandle } from "@/components/HookWaveform";
 import VideoTimeline from "@/components/VideoTimeline";
@@ -181,6 +182,31 @@ export default function Home() {
   }, []);
   // end v2 G
 
+  // v2 H: "Ecran complet" fits the whole app to the screen (html.fit in globals.css; layout.tsx applies the
+  // saved choice before first paint) and enters browser full screen. F toggles it. Leaving full screen with
+  // Esc keeps the fitted layout.
+  const fit = useSyncExternalStore(fitMode.subscribe, fitMode.get, () => false);
+  const toggleFit = () => {
+    const on = !fit;
+    fitMode.set(on);
+    if (on && !document.fullscreenElement && document.documentElement.requestFullscreen) {
+      document.documentElement.requestFullscreen().catch(() => { /* not allowed here: fitted layout only */ });
+    } else if (!on && document.fullscreenElement) {
+      document.exitFullscreen?.().catch(() => {});
+    }
+  };
+  const fitRef = useRef(toggleFit);
+  useEffect(() => { fitRef.current = toggleFit; });
+  useEffect(() => {
+    const h = (e: KeyboardEvent) => {
+      if (e.metaKey || e.ctrlKey || e.altKey || (e.target as HTMLElement).closest("input, textarea")) return;
+      if (e.key === "f" || e.key === "F") fitRef.current();
+    };
+    window.addEventListener("keydown", h);
+    return () => window.removeEventListener("keydown", h);
+  }, []);
+  // end v2 H
+
   return (
     <main className="mx-auto w-full max-w-[min(100%,120rem)] px-4 py-4 sm:px-8 sm:py-6">
       <header className="mb-6 flex items-center justify-between gap-4">
@@ -189,6 +215,12 @@ export default function Home() {
         </button>
         <div className="flex flex-wrap items-center justify-end gap-x-4 gap-y-2">
           {api.MOCK && <span className="hidden sm:inline rounded-md border border-line px-2 py-1 text-base text-mute whitespace-nowrap">date mock</span>}
+          {/* v2 H */}
+          <button aria-pressed={fit} onClick={toggleFit}
+            className={`whitespace-nowrap rounded-xl px-4 py-2 text-lg ${fit ? "bg-hi text-black" : "bg-line hover:bg-[#3a3a3a]"}`}>
+            {fit ? <><span className="hidden sm:inline">Ieși din ecran complet</span><span className="sm:hidden">Ecran complet</span></> : "Ecran complet"} <kbd>F</kbd>
+          </button>
+          {/* end v2 H */}
           {/* v2 F */}
           <button className="whitespace-nowrap rounded-xl bg-line px-4 py-2 text-lg hover:bg-[#3a3a3a]" onClick={() => setLoopOpen(true)}>
             Cum învață <kbd>L</kbd>

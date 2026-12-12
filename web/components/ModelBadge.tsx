@@ -5,12 +5,12 @@ export default function ModelBadge({ model }: { model: ModelInfo | null | undefi
   const adapted = model?.kind === "adapted";
   return (
     <span className="inline-flex flex-wrap items-center gap-2">
-      <span className={`whitespace-nowrap rounded-md px-2 py-0.5 text-base font-bold
+      <span className={`whitespace-nowrap rounded-md px-2 py-0.5 text-lg font-bold
         ${adapted ? "bg-hi text-black" : "bg-line text-mute"}`}>
         {adapted ? `Model calibrat pe datele tale · ${model.n_videos} clipuri` : "Model implicit"}
       </span>
       {adapted && model.sample && (
-        <span className="whitespace-nowrap rounded-md border border-hi px-2 py-0.5 text-base text-hi">date exemplu</span>
+        <span className="whitespace-nowrap rounded-md border border-hi px-2 py-0.5 text-lg text-hi">date exemplu</span>
       )}
     </span>
   );
