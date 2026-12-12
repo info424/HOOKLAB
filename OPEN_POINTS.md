@@ -82,3 +82,12 @@ Any change must keep `score == sum(score_breakdown)` and the max values from `CO
 8. **Known races, not fixed.** A new generation can start while a caption edit is still rendering, and
    video analyses have no concurrency cap (about 400 MB of memory per 180 s upload). Editing a caption after
    moving a segment re-cuts only that clip; the other clips keep the old segment until the next generation.
+9. **Not fixed from the final review (low risk for the demo).**
+   - A failed re-render after a caption edit is only stated at the end of the variant's reason; the card
+     doesn't show it prominently.
+   - Uploads sent without a Content-Length header (chunked) skip the early 413; deeply nested JSON gives 500.
+   - A ~30 s uploaded video gets three 5 s segments even though three 10 s windows would fit (costs length points).
+   - Freeze only after `DELETE /api/model` + rescore: freezing a rescored track drops the model fields but keeps
+     the adapted scores.
+   - Landscape proxies are now up to 1080–1280 px high; a long landscape upload on Railway may hit the 150 s
+     analysis timeout. Prefer clips under a minute on stage.
