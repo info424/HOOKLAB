@@ -1,0 +1,74 @@
+"""Freeze a finished run into cache/demo (committed to git). Run from api/: python -m app.freeze t_8f3a1c
+
+Deviations from the handoff:
+- Paths come from store (anchored to api/), not the current working directory.
+- track.wav is NOT copied (tens of MB, too big for git). Nothing needs it for "demo": the demo job is
+  served from results.json and is never re-rendered. upload.* (the raw upload) is skipped too.
+- ids and URLs are rewritten on the parsed JSON, not with a text replace.
+- Refuses to freeze a track without results.json or with missing media; warns above 50 MB.
+- Also refreshes data/demo so a running local server serves the new demo without a restart.
+"""
+import json
+import re
+import shutil
+import sys
+from pathlib import Path
+
+from . import store
+
+KEEP = {".mp4", ".jpg"}
+LIMIT_MB = 50
+
+
+def _rewrite(o, tid):
+    if isinstance(o, dict):
+        return {k: ("demo" if k == "track_id" else _rewrite(v, tid)) for k, v in o.items()}
+    if isinstance(o, list):
+        return [_rewrite(x, tid) for x in o]
+    if isinstance(o, str) and o.startswith(f"/media/{tid}/"):
+        return "/media/demo/" + o[len(f"/media/{tid}/"):]
+    return o
+
+
+def freeze(tid, data: Path | None = None, dst: Path | None = None):
+    """Copy data/<tid> into cache/demo as track "demo". Returns the total size in MB."""
+    if not re.fullmatch(r"t_[0-9a-f]{6}", tid):
+        raise SystemExit(f"Not a track id: {tid!r} (expected t_xxxxxx).")
+    data = data or store.DATA
+    dst = dst or store.CACHE
+    src = data / tid
+    docs = {}
+    for name in ("track.json", "results.json"):
+        p = src / name
+        if not p.exists():
+            raise SystemExit(f"{p} is missing: run the variants job for {tid} until it is done.")
+        docs[name] = _rewrite(json.loads(p.read_text(encoding="utf-8")), tid)
+    media = ["audio.mp3"] + [Path(v[k]).name for v in docs["results.json"]["variants"]
+                             for k in ("video_url", "thumb_url")]
+    missing = [m for m in media if not (src / m).exists()]
+    if missing:
+        raise SystemExit(f"Missing media in {src}: {', '.join(missing)}")
+
+    shutil.rmtree(dst, ignore_errors=True)
+    dst.mkdir(parents=True)
+    for f in src.iterdir():
+        if f.name == "audio.mp3" or f.suffix in KEEP:
+            shutil.copy(f, dst / f.name)
+    for name, obj in docs.items():
+        (dst / name).write_text(json.dumps(obj, ensure_ascii=False), encoding="utf-8")
+
+    live = data / "demo"  # refresh the copy the server serves
+    shutil.rmtree(live, ignore_errors=True)
+    shutil.copytree(dst, live)
+
+    mb = sum(f.stat().st_size for f in dst.iterdir()) / 1024 / 1024
+    if mb > LIMIT_MB:
+        print(f"WARNING: {dst} is {mb:.1f} MB (> {LIMIT_MB} MB). Re-encode at CRF 26-28 before committing.")
+    return mb
+
+
+if __name__ == "__main__":
+    if len(sys.argv) != 2:
+        raise SystemExit("Usage: python -m app.freeze <track_id>")
+    size = freeze(sys.argv[1])
+    print(f"cache/demo ready ({size:.1f} MB). Commit it: git add api/cache/demo")

@@ -1,0 +1,53 @@
+"""Disk layout, absolute media URLs, JSON read/write. Follows the handoff.
+
+Deviation: paths are anchored to the api/ folder instead of the current working directory,
+so the server and tests behave the same no matter where they are started from.
+"""
+import json
+import os
+import shutil
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent  # api/
+DATA = ROOT / "data"
+DATA.mkdir(exist_ok=True)
+CACHE = ROOT / "cache" / "demo"
+BASE = os.getenv("PUBLIC_BASE_URL", "http://localhost:8000").rstrip("/")
+
+INTERNAL_KEYS = ("beats", "notes")
+
+
+def track_dir(tid):
+    d = DATA / tid
+    d.mkdir(parents=True, exist_ok=True)
+    return d
+
+
+def save(tid, name, obj):
+    (track_dir(tid) / name).write_text(json.dumps(obj, ensure_ascii=False), encoding="utf-8")
+
+
+def load(tid, name):
+    p = DATA / tid / name
+    return json.loads(p.read_text(encoding="utf-8")) if p.exists() else None
+
+
+def with_urls(o):
+    """Turn "/media/..." into absolute URLs, recursively; drop internal fields."""
+    if isinstance(o, dict):
+        return {k: with_urls(v) for k, v in o.items() if k not in INTERNAL_KEYS}
+    if isinstance(o, list):
+        return [with_urls(x) for x in o]
+    if isinstance(o, str) and o.startswith("/media/"):
+        return BASE + o
+    return o
+
+
+def track_json(tid):
+    return with_urls(load(tid, "track.json"))
+
+
+def install_demo():
+    """Copy the committed cache/demo into data/demo at startup."""
+    if CACHE.exists() and any(CACHE.iterdir()):
+        shutil.copytree(CACHE, DATA / "demo", dirs_exist_ok=True)
