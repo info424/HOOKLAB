@@ -53,7 +53,7 @@ export default function VideoUpload({ trackId, onTrack }: { trackId: string; onT
 
         <label className="flex cursor-pointer items-center gap-3 text-lg">
           <input type="checkbox" checked={rights} disabled={busy} onChange={(e) => setRights(e.target.checked)}
-                 className="size-6 accent-[#ffe600]" />
+                 className="size-6 accent-[#56ff50]" />
           Am drepturile asupra acestui video
         </label>
 

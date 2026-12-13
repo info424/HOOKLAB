@@ -1,10 +1,11 @@
 "use client";
 import { forwardRef, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState } from "react";
 import type { Track } from "@/lib/types";
+import CountUp from "./CountUp";
 import { EASE_IN, EXIT_MS, calm, springEase } from "@/lib/motion";
 
-const COLORS = ["rgba(255,230,0,.40)", "rgba(124,196,255,.35)", "rgba(110,231,168,.35)"];
-const DOT = ["bg-hi", "bg-[#7cc4ff]", "bg-[#6ee7a8]"];
+const COLORS = ["rgba(86,255,80,.32)", "rgba(108,182,255,.32)", "rgba(255,95,210,.32)"];
+const DOT = ["bg-hi", "bg-[#6cb6ff]", "bg-[#ff5fd2]"];
 
 type Region = { play: (stopAtEnd?: boolean) => void; element: HTMLElement | null };
 export type HookWaveformHandle = { playHook: (index: number) => void; stop: () => void };
@@ -35,7 +36,7 @@ const HookWaveform = forwardRef<HookWaveformHandle, Props>(function HookWaveform
           peaks: [track.waveform], duration: track.duration_sec,   // no decoding: instant
           height: "auto", normalize: true,
           barWidth: 3, barGap: 2, barRadius: 2,
-          waveColor: "#6b6b66", progressColor: "#ffffff", cursorColor: "#ffe600", cursorWidth: 2,
+          waveColor: "#5c5c63", progressColor: "#ffffff", cursorColor: "#56ff50", cursorWidth: 2,
         });
         ws = inst; wsRef.current = inst;
         inst.on("finish", () => setActive(null));
@@ -149,7 +150,7 @@ const HookWaveform = forwardRef<HookWaveformHandle, Props>(function HookWaveform
     <section data-leaving={leaving || undefined} className={compact ? "mb-6" : "mb-8"}>
       <div className="fx-fade flex flex-wrap items-baseline gap-x-4 gap-y-1 mb-3">
         <h2 className="font-display text-[clamp(1.5rem,2.6vw,2.6rem)] font-bold">{track.title}</h2>
-        <span className="text-lg text-mute">{track.bpm} BPM · {fmt(track.duration_sec)}</span>
+        <span className="text-lg font-semibold text-mute"><span aria-hidden className="mr-2 text-hi">▼</span>{track.bpm} BPM · {fmt(track.duration_sec)}</span>
       </div>
 
       {waveOk ? (
@@ -161,10 +162,18 @@ const HookWaveform = forwardRef<HookWaveformHandle, Props>(function HookWaveform
       <div ref={cards} className="fx-hooks mt-4 grid grid-cols-1 sm:grid-cols-3 gap-3 sm:gap-4">
         {track.hooks.map((h, i) => (
           <button key={h.hook_id} onClick={() => play(h.hook_id)} aria-pressed={active === h.hook_id}
-            className={`fx-lift rounded-xl p-4 text-left
+            className={`fx-lift relative rounded-xl p-4 text-left
               ${active === h.hook_id ? "bg-hi text-black" : "bg-panel hover:bg-[#222]"}`}>
+            {/* a line draws itself around the best hook (video-shotcraft "draw-svg-trace").
+                First child on purpose: the Generate exit treats the last child as the reason line. */}
+            {i === 0 && !compact && (
+              <svg aria-hidden className="pointer-events-none absolute inset-0 h-full w-full text-hi">
+                <rect className="fx-trace fx-trace-hook" pathLength={1} x="1.5" y="1.5" rx="11" fill="none"
+                      stroke="currentColor" strokeWidth="3" style={{ width: "calc(100% - 3px)", height: "calc(100% - 3px)" }} />
+              </svg>
+            )}
             <span className="flex items-center justify-between">
-              <span className="font-display text-[clamp(2rem,3.2vw,3.4rem)] font-bold leading-none">{h.score}</span>
+              <span className="font-display text-[clamp(2rem,3.2vw,3.4rem)] font-bold leading-none"><CountUp text={String(h.score)} delay={150 + i * 60} /></span>
               <span className="flex items-center gap-2 text-lg">
                 {active === h.hook_id ? "■ Stop" : "▶ Ascultă"} <kbd>{i + 1}</kbd>
               </span>
@@ -185,7 +194,7 @@ const HookWaveform = forwardRef<HookWaveformHandle, Props>(function HookWaveform
 
       {extras && (
         <button ref={gen} onClick={onGenerate} disabled={busy} inert={leaving} aria-hidden={leaving || undefined}
-          className={`fx-gen mt-6 w-full sm:w-auto rounded-xl bg-hi px-8 py-4 text-2xl font-bold text-black hover:brightness-110 disabled:opacity-50`}>
+          className={`fx-gen mt-6 w-full sm:w-auto rounded-full uppercase tracking-wide bg-hi px-8 py-4 text-2xl font-bold text-black hover:brightness-110 disabled:opacity-50`}>
           {busy || leaving ? "Pornesc…" : "Generează 9 variante"} <kbd className="ml-2 border-black/40">G</kbd>
         </button>
       )}

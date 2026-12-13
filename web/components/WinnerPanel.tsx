@@ -9,6 +9,7 @@ import ScoreDelta from "./ScoreDelta";
 import ModelBadge from "./ModelBadge";
 import CaptionEditor from "./CaptionEditor";
 import CaptionCriteria from "./CaptionCriteria";
+import CountUp from "./CountUp";
 
 const PARTS = [["hook", "Hook", 30], ["length", "Durată", 25], ["cut_density", "Ritm", 25], ["caption", "Text", 20]] as const;
 
@@ -48,8 +49,14 @@ export default function WinnerPanel({ results, onResults }: {
   return (
     <section id="winner" className="scroll-mt-4 mb-8 grid gap-6 rounded-2xl bg-panel p-4 sm:p-6
       grid-cols-1 md:grid-cols-[minmax(0,1fr)_minmax(0,2fr)] xl:grid-cols-[minmax(0,1fr)_minmax(0,3fr)]">
-      <video ref={video} key={w.video_url} src={w.video_url} poster={w.thumb_url} controls playsInline
-             className="mx-auto aspect-[9/16] w-full max-w-sm max-h-[70dvh] rounded-xl bg-black object-cover" />
+      <div className="relative mx-auto w-full max-w-sm self-start">
+        <video ref={video} key={w.video_url} src={w.video_url} poster={w.thumb_url} controls playsInline
+               className="block aspect-[9/16] w-full max-h-[70dvh] rounded-xl bg-black object-cover" />
+        {/* one light sweep crowns the winner (video-shotcraft "light-play-moves") */}
+        <span key={w.variant_id} aria-hidden className="pointer-events-none absolute inset-0 overflow-hidden rounded-xl">
+          <span className="fx-sheen absolute inset-0" />
+        </span>
+      </div>
       <div className="fx-col flex flex-col">
         <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
           <p className="text-xl text-mute">Varianta câștigătoare · {w.hook_id} · {STYLE_NAME[w.style] ?? w.style}</p>
@@ -57,9 +64,12 @@ export default function WinnerPanel({ results, onResults }: {
           <ModelBadge model={results.model} />
         </div>
         <div className="flex flex-wrap items-end gap-x-4 gap-y-1">
-          <p className="fx-land font-display text-[clamp(4rem,8vw,8rem)] font-bold leading-none text-hi">
-            {w.score}<span className="text-[0.35em] text-mute"> /100</span>
-          </p>
+          {/* the score slams down and sends out one ring (video-shotcraft "slam-entrance-moves") */}
+          <div className="fx-impact relative">
+            <p className="fx-slam font-display text-[clamp(4rem,8vw,8rem)] font-bold leading-none text-hi">
+              {w.score}<span className="text-[0.35em] text-mute"> /100</span>
+            </p>
+          </div>
           <ScoreDelta score={w.score} scoreDefault={w.score_default} className="mb-2 text-lg" />
         </div>
         <p className="text-base text-mute">Scor euristic explicabil, nu o predicție de vizualizări.</p>
@@ -85,10 +95,10 @@ export default function WinnerPanel({ results, onResults }: {
 
         <div className="mt-6 flex flex-wrap gap-3">
           <button onClick={download} disabled={saving}
-            className="rounded-xl bg-hi px-6 py-3 text-xl font-bold text-black hover:brightness-110 disabled:opacity-60">
+            className="rounded-full bg-hi px-7 py-3 text-xl font-bold uppercase tracking-wide text-black hover:brightness-110 disabled:opacity-60">
             {saving ? "Descarc…" : "Descarcă varianta"}
           </button>
-          <button onClick={copy} className="rounded-xl bg-line px-6 py-3 text-xl hover:bg-[#3a3a3a]">
+          <button onClick={copy} className="rounded-full bg-line px-7 py-3 text-xl font-semibold hover:bg-[#333]">
             {copied ? "Copiat ✓" : "Copiază textul postării"}
           </button>
         </div>
@@ -119,7 +129,7 @@ export default function WinnerPanel({ results, onResults }: {
 function Stat({ value, label }: { value: string; label: string }) {
   return (
     <div className="rounded-xl bg-ink p-3">
-      <p className="font-display text-[clamp(2rem,3.6vw,3.6rem)] font-bold leading-none tabular-nums">{value}</p>
+      <p className="font-display text-[clamp(2rem,3.6vw,3.6rem)] font-bold leading-none tabular-nums normal-case"><CountUp text={value} delay={350} /></p>
       <p className="mt-1 text-base sm:text-lg text-mute">{label}</p>
     </div>
   );

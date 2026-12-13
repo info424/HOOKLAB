@@ -73,7 +73,7 @@ export default function DataUploadCard({ trackId, model, onModel, onResults }: {
         <div className="mt-3 flex items-center gap-3 text-lg">
           <span>Încredere</span>
           <div className="h-3 w-40 overflow-hidden rounded-full bg-line" aria-hidden>
-            <div className="h-3 rounded-full bg-hi" style={{ width: `${Math.round(model.confidence * 100)}%` }} />
+            <div className="fx-grow h-3 rounded-full bg-hi" style={{ width: `${Math.round(model.confidence * 100)}%` }} />
           </div>
           <span className="tabular-nums">{Math.round(model.confidence * 100)}%</span>
           <span className="text-mute">({model.n_videos} clipuri)</span>

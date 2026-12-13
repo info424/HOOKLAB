@@ -36,7 +36,7 @@ export default function VariantGrid({ job, results, title, onResults }:
                        trackId={results?.track_id} onResults={results ? onResults : undefined} />
         ))}
         {slots.map((k) => (
-          <div key={k} className="aspect-[9/16] animate-pulse rounded-xl bg-panel" />
+          <div key={k} className="fx-scan relative aspect-[9/16] overflow-hidden rounded-xl bg-panel" />
         ))}
       </div>
     </section>

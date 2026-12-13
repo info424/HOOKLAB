@@ -9,6 +9,7 @@ import HookWaveform, { type HookWaveformHandle } from "@/components/HookWaveform
 import VideoTimeline from "@/components/VideoTimeline";
 import VariantGrid from "@/components/VariantGrid";
 import WinnerPanel from "@/components/WinnerPanel";
+import VariantCarousel from "@/components/VariantCarousel";
 import { calm } from "@/lib/motion";
 import DataUploadCard from "@/components/DataUploadCard";
 import FeedbackLoop from "@/components/FeedbackLoop"; // v2 F
@@ -34,6 +35,7 @@ export default function Home() {
   const [loopOpen, setLoopOpen] = useState(false); // v2 F
   const [dashOpen, setDashOpen] = useState(false); // v2 G
   const [aiOpen, setAiOpen] = useState(false); // v2 T
+  const [view, setView] = useState<"ring" | "grid">("ring"); // how the 9 finished clips are shown
 
   const stopPoll = () => { pollId.current++; if (timer.current) clearTimeout(timer.current); timer.current = null; };
 
@@ -242,22 +244,22 @@ export default function Home() {
           {api.MOCK && <span className="hidden sm:inline rounded-md border border-line px-2 py-1 text-base text-mute whitespace-nowrap">date mock</span>}
           {/* v2 H */}
           <button aria-pressed={fit} onClick={toggleFit}
-            className={`whitespace-nowrap rounded-xl px-4 py-2 text-lg ${fit ? "bg-hi text-black" : "bg-line hover:bg-[#3a3a3a]"}`}>
+            className={`whitespace-nowrap rounded-full px-4 py-2 text-lg ${fit ? "bg-hi text-black" : "bg-line hover:bg-[#3a3a3a]"}`}>
             {fit ? <><span className="hidden sm:inline">Ieși din ecran complet</span><span className="sm:hidden">Ecran complet</span></> : "Ecran complet"} <kbd>F</kbd>
           </button>
           {/* end v2 H */}
           {/* v2 F */}
-          <button className="whitespace-nowrap rounded-xl bg-line px-4 py-2 text-lg hover:bg-[#3a3a3a]" onClick={() => setLoopOpen(true)}>
+          <button className="whitespace-nowrap rounded-full bg-line px-4 py-2 text-lg hover:bg-[#3a3a3a]" onClick={() => setLoopOpen(true)}>
             Cum învață <kbd>L</kbd>
           </button>
           {/* end v2 F */}
           {/* v2 G */}
-          <button className="whitespace-nowrap rounded-xl bg-line px-4 py-2 text-lg hover:bg-[#3a3a3a]" onClick={() => setDashOpen(true)}>
+          <button className="whitespace-nowrap rounded-full bg-line px-4 py-2 text-lg hover:bg-[#3a3a3a]" onClick={() => setDashOpen(true)}>
             Panou <kbd>P</kbd>
           </button>
           {/* end v2 G */}
           {stage !== "upload" && (
-            <button className="fx-fade whitespace-nowrap rounded-xl bg-line px-4 py-2 text-lg hover:bg-[#3a3a3a]" onClick={reset}>
+            <button className="fx-fade whitespace-nowrap rounded-full bg-line px-4 py-2 text-lg hover:bg-[#3a3a3a]" onClick={reset}>
               Piesă nouă <kbd>N</kbd>
             </button>
           )}
@@ -300,7 +302,24 @@ export default function Home() {
       {stage === "variants" && job && (
         <>
           {results && <WinnerPanel results={results} model={model} onResults={applyResults} />}
-          <VariantGrid job={job} results={results} onResults={applyResults} />
+          {results && (
+            <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+              <h3 className="font-display text-[clamp(1.8rem,3vw,3rem)] leading-none">
+                Toate cele {results.variants.length} variante
+              </h3>
+              <div role="group" aria-label="Cum arăt variantele" className="flex rounded-full bg-panel p-1">
+                {(["ring", "grid"] as const).map((k) => (
+                  <button key={k} aria-pressed={view === k} onClick={() => setView(k)}
+                    className={`rounded-full px-5 py-2 text-lg font-semibold ${view === k ? "bg-hi text-black" : "text-mute hover:text-white"}`}>
+                    {k === "ring" ? "Carusel" : "Grilă"}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+          {results && view === "ring"
+            ? <VariantCarousel results={results} />
+            : <VariantGrid job={job} results={results} onResults={applyResults} />}
         </>
       )}
       {/* v2 scoring (agent D): model card sits below the grid, out of the 6-click path */}

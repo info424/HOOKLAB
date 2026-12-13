@@ -1,11 +1,11 @@
 @import "tailwindcss";
 
 @theme inline {
-  --color-ink: #0a0a0a;
-  --color-panel: #161616;
-  --color-line: #2a2a2a;
-  --color-hi: #ffe600;
-  --color-mute: #a3a3a3;
+  --color-ink: #050505;
+  --color-panel: #121212;
+  --color-line: #262626;
+  --color-hi: #56ff50;
+  --color-mute: #a1a1aa;
   --font-sans: var(--font-body);
   --font-display: var(--font-display);
 }
@@ -21,6 +21,26 @@ html {
 
 body {
   font-family: var(--font-body), system-ui, sans-serif;
+  line-height: 1.55;
+  /* one faint green light from the top, nothing else behind the content */
+  background-image: radial-gradient(70rem 26rem at 50% -8rem, rgba(86, 255, 80, 0.07), transparent);
+  background-repeat: no-repeat;
+}
+
+p { text-wrap: pretty; }
+
+/* Headlines: one tall condensed face, upper case, never faux-bold. */
+.font-display {
+  text-transform: uppercase;
+  font-weight: 400 !important;
+  font-synthesis: none;
+  letter-spacing: 0.01em;
+}
+
+/* Cards: a hairline edge so dark panels read apart from the near-black page. Base layer, so
+   ring-* utilities (winner, front clip) still win. */
+@layer base {
+  .bg-panel { box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.07); }
 }
 
 :focus-visible {
@@ -62,7 +82,6 @@ kbd {
   from { clip-path: inset(0 100% 0 0 round 999px); }
   to { clip-path: inset(0 0 0 0 round 999px); }
 }
-@keyframes fx-land { from { opacity: 0; transform: scale(1.3); } 35% { opacity: 1; } to { transform: none; } }
 
 /* Upload screen, "Piesă nouă", the error alert: quick and quiet. */
 .fx-quiet { animation: fx-rise 220ms var(--ease-out) backwards; }
@@ -108,7 +127,6 @@ kbd {
 /* The winner, the one orchestrated moment, settled in under 0.5 s: the clip rises out of the
    grid (lib/motion.ts), the text fades in, the score lands, the bars fill, then the 3 numbers. */
 .fx-col { animation: fx-fade 200ms var(--ease-out) 40ms backwards; }
-.fx-land { animation: fx-land 380ms var(--ease-pop) 80ms backwards; transform-origin: 0 85%; }
 .fx-bars .fx-fill { animation: fx-fill 260ms var(--ease-out) 120ms backwards; }
 .fx-bars > :nth-child(2) .fx-fill { animation-delay: 150ms; }
 .fx-bars > :nth-child(3) .fx-fill { animation-delay: 180ms; }
@@ -117,11 +135,77 @@ kbd {
 .fx-stats > :nth-child(2) { animation-delay: 210ms; }
 .fx-stats > :nth-child(3) { animation-delay: 240ms; }
 
+/* Recipes adapted from video-shotcraft (github.com/Vincentwei1021/video-shotcraft, Apache-2.0). */
+
+/* blur-slide: the upload headline. */
+@keyframes fx-word { from { opacity: 0; filter: blur(10px); transform: translateY(0.38em); } }
+.fx-word { display: inline-block; animation: fx-word 520ms var(--ease-out) backwards; }
+
+/* scan-bracket-sweep: a light reads the drop zone and the clips still being made. */
+@keyframes fx-scan { from { transform: translateY(-100%); } to { transform: translateY(45%); } }
+.fx-scan::after {
+  content: ""; position: absolute; inset: 0;
+  background: linear-gradient(to top, var(--color-hi) 0 2px, rgba(86, 255, 80, 0.16) 2px, transparent 40%);
+  animation: fx-scan 1.5s cubic-bezier(0.37, 0, 0.63, 1) infinite;
+}
+@keyframes fx-bracket { from { opacity: 0; transform: scale(1.5); } }
+.fx-bracket { animation: fx-bracket 260ms var(--ease-pop) backwards; }
+
+/* draw-svg-trace: needs pathLength={1} on the shape. */
+@keyframes fx-trace { from { stroke-dashoffset: 1; opacity: 0; } 2% { opacity: 1; } }
+.fx-trace { stroke-dasharray: 1; animation: fx-trace 900ms cubic-bezier(0.65, 0, 0.35, 1) backwards; }
+.fx-trace-hook { animation-delay: 450ms; }
+.fx-area { animation: fx-fade 500ms var(--ease-out) 600ms backwards; }
+
+/* slam-entrance-moves: falls fast, dips, settles; the ring leaves on the frame it hits. */
+@keyframes fx-slam {
+  0% { opacity: 0; transform: scale(2.4); animation-timing-function: cubic-bezier(0.55, 0, 1, 0.45); }
+  30% { opacity: 1; }
+  60% { transform: scale(0.94); animation-timing-function: var(--ease-out); }
+  100% { transform: none; }
+}
+.fx-slam { animation: fx-slam 500ms 200ms backwards; transform-origin: 20% 70%; }
+@keyframes fx-ring {
+  from { opacity: 0.9; transform: scale(0.3); }
+  to { opacity: 0; transform: scale(2.6); }
+}
+.fx-impact::after {
+  content: ""; position: absolute; left: 25%; top: 50%; width: 6rem; height: 6rem; margin: -3rem 0 0 -3rem;
+  border: 4px solid var(--color-hi); border-radius: 50%; opacity: 0; pointer-events: none;
+  animation: fx-ring 550ms var(--ease-out) 500ms;
+}
+
+/* light-play-moves: one diagonal band of light, once. */
+@keyframes fx-sheen { from { transform: translateX(-100%); } to { transform: translateX(100%); } }
+.fx-sheen {
+  background: linear-gradient(115deg, transparent 32%, rgba(220, 255, 220, 0.14) 44%,
+    rgba(255, 255, 255, 0.5) 50%, rgba(220, 255, 220, 0.14) 56%, transparent 68%);
+  animation: fx-sheen 900ms var(--ease-out) 750ms both;
+}
+
+/* The L view: the five steps arrive in order, then the arrow runs back to the start. */
+.fx-step { animation: fx-rise 320ms var(--ease-out) backwards; }
+@keyframes fx-back { from { clip-path: inset(-2rem 0 -2rem 100%); } to { clip-path: inset(-2rem 0 -2rem 0); } }
+.fx-return { animation: fx-back 700ms var(--ease-out) 600ms backwards; }
+
+/* Data bars grow from their start. */
+@keyframes fx-grow { from { transform: scaleX(0); } }
+.fx-grow { transform-origin: left; animation: fx-grow 500ms var(--ease-out) 120ms backwards; }
+
+/* carousel-3d: the ring turns in once, then docks clip after clip. */
+@keyframes fx-ring-in { from { opacity: 0; transform: translateX(-50%) rotateY(-70deg); } }
+.fx-ring-in { animation: fx-ring-in 900ms var(--ease-out) backwards; }
+.fx-ring { transition: transform 800ms cubic-bezier(0.65, 0, 0.35, 1); }
+.fx-ring-card { transition: transform 700ms var(--ease-out), visibility 700ms; }
+
 /* Reduced motion: every state shows at once, in its final form. lib/motion.ts checks the same
-   query for the animations it runs. The spinner and the placeholder pulse stay. */
+   query for the animations it runs. The spinner stays. */
 @media (prefers-reduced-motion: reduce) {
   .fx-quiet, .fx-fade, .fx-drop, .fx-wave > div, .fx-hooks > *, .fx-gen,
-  .fx-badge, .fx-col, .fx-land, .fx-bars .fx-fill, .fx-stats > * { animation: none; }
+  .fx-badge, .fx-col, .fx-slam, .fx-bars .fx-fill, .fx-stats > *, .fx-word, .fx-bracket, .fx-scan::after,
+  .fx-trace, .fx-area, .fx-impact::after, .fx-step, .fx-return, .fx-grow, .fx-ring-in { animation: none; }
+  .fx-ring, .fx-ring-card { transition: none; }
+  .fx-scan::after, .fx-sheen { display: none; }
   .fx-next, .fx-wave ::part(region) { transition: none; }
   .fx-lift { transition: none; }
   .fx-lift:hover, .fx-lift:active { transform: none; }

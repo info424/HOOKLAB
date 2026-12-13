@@ -74,7 +74,7 @@ export default function FeedbackLoop({ onClose }: { onClose: () => void }) {
 
   return (
     <div role="dialog" aria-modal="true" aria-labelledby="loop-title"
-      className="fixed inset-0 z-50 overflow-y-auto bg-ink px-4 py-6 sm:px-10 sm:py-8">
+      className="fx-fade fixed inset-0 z-50 overflow-y-auto bg-ink px-4 py-6 sm:px-10 sm:py-8">
       <div className="mx-auto flex min-h-full max-w-[min(100%,120rem)] flex-col">
         <div className="flex items-start justify-between gap-4">
           <div>
@@ -119,7 +119,7 @@ export default function FeedbackLoop({ onClose }: { onClose: () => void }) {
                   <span className="lg:hidden">↓</span><span className="hidden lg:inline">→</span>
                 </li>
               )}
-              <li className="flex flex-col rounded-2xl bg-panel p-3 xl:p-4">
+              <li className="fx-step flex flex-col rounded-2xl bg-panel p-3 xl:p-4" style={{ animationDelay: `${i * 110}ms` }}>
                 <div className="flex items-center gap-3">
                   <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-hi font-display text-2xl font-bold text-black">
                     {i + 1}
@@ -141,7 +141,7 @@ export default function FeedbackLoop({ onClose }: { onClose: () => void }) {
         </ol>
 
         {/* Return arrow: from the last step back to the first */}
-        <div aria-hidden className="relative mx-[10%] mt-2 hidden h-14 rounded-b-3xl border-x-4 border-b-4 border-hi lg:block">
+        <div aria-hidden className="fx-return relative mx-[10%] mt-2 hidden h-14 rounded-b-3xl border-x-4 border-b-4 border-hi lg:block">
           <span className="absolute -left-[0.95rem] -top-4 h-0 w-0 border-x-[0.85rem] border-b-[1.2rem] border-x-transparent border-b-hi" />
           <span className="absolute left-1/2 top-full -translate-x-1/2 -translate-y-1/2 whitespace-nowrap bg-ink px-4 font-display text-[clamp(1.3rem,1.8vw,1.9rem)] font-bold text-hi">
             Înapoi cu ce am învățat

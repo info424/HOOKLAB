@@ -22,3 +22,6 @@ The team may merge this section into a root `AI_USAGE.md`.
   "Trimite hook-ul la fani" link in the winner panel were written by a Claude Code agent (`claude-opus-5-5`).
 - The lineup shown is test data, labelled "date de test" in the UI. No artist photos, logos or likeness.
 - The share video carries the backend's visible `ai_label` ("Generat cu AI · HOOKLAB").
+
+- Motion pass: Claude adapted animation recipes from video-shotcraft (https://github.com/Vincentwei1021/video-shotcraft, Apache-2.0) into CSS and the Web Animations API.
+- Look and carousel: Claude restyled the UI after the Beach Please site's palette (near-black, green accent; Anton and Montserrat from Google Fonts, no Beach Please logo, fonts or images) and adapted video-shotcraft's "carousel-3d" for the 9 finished clips.

@@ -1,6 +1,7 @@
 "use client";
 // Motion shared by the whole screen. One rhythm: arrivals decelerate, exits accelerate and are
-// shorter, and only transform, opacity and clip-path animate. Animations are decoration: no state
+// shorter, and only transform, opacity and clip-path animate (plus one text blur and line drawing
+// in globals.css). Animations are decoration: no state
 // waits for one to finish, input is never blocked, and reduced motion skips them all.
 // CSS-driven motion (keyframes and fx-* classes) lives in app/globals.css.
 import { useLayoutEffect, useRef, type RefObject } from "react";
@@ -30,8 +31,8 @@ type Pos = { x: number; y: number };
 // named "#<slot>"). After every commit, before paint:
 // - a child that moved inside the grid glides from where it was drawn to its new place (FLIP,
 //   grid-relative, so the winner panel pushing the whole grid down is not "movement");
-// - a new child fades in, staggered. A card that takes over its placeholder's slot only develops
-//   its content, because the panel behind it is already on screen.
+// - a new card is dealt into its slot from a deck above the middle of the grid, one after another
+//   (video-shotcraft "deck-deal-flyin"). A new placeholder only fades in.
 // `firstDelay` holds back the first batch until the hooks section's exit is done.
 export function useGridMotion(grid: RefObject<HTMLElement | null>, ids: string[], firstDelay: number) {
   const last = useRef<{ w: number; at: Map<string, Pos> } | null>(null);
@@ -79,14 +80,20 @@ export function useGridMotion(grid: RefObject<HTMLElement | null>, ids: string[]
         anim.onfinish = () => { if (moving.current.get(id)?.anim === anim) moving.current.delete(id); };
         return;
       }
-      const delay = (prev ? 0 : firstDelay) + fresh++ * 35;
-      const fade = (t: Element) =>
-        t.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 320, delay, easing: EASE_OUT, fill: "backwards" });
-      if (id.startsWith("#")) { fade(el); return; }
-      el.querySelector("video")?.animate([{ transform: "scale(1.05)" }, { transform: "none" }],
-        { duration: 420, delay, easing: EASE_OUT, fill: "backwards" });
-      if (prev?.at.has(`#${i}`)) Array.from(el.children).forEach(fade);
-      else fade(el);
+      const delay = (prev ? 0 : firstDelay) + fresh++ * 70;
+      if (id.startsWith("#")) {
+        el.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 320, delay, easing: EASE_OUT, fill: "backwards" });
+        return;
+      }
+      const dx = box.clientWidth / 2 - (now.x + el.offsetWidth / 2);
+      const dy = -Math.min(now.y + el.offsetHeight * 0.35, window.innerHeight * 0.5);
+      const anim = el.animate([
+        { opacity: 0, transform: `translate(${dx}px, ${dy}px) rotate(${dx > 0 ? -7 : 7}deg) scale(1.08)` },
+        { opacity: 1, offset: 0.25 },
+        { opacity: 1, transform: "none" },
+      ], { duration: 460, delay, easing: "cubic-bezier(0.3, 0, 0.25, 1.12)", fill: "backwards" });
+      moving.current.set(id, { el, anim });
+      anim.onfinish = () => { if (moving.current.get(id)?.anim === anim) moving.current.delete(id); };
     });
   });
 }

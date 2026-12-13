@@ -89,7 +89,7 @@ function Bars({ rows }: { rows: { name: string; pct: number; of: number; hi: boo
         <li key={r.name} title={r.tip} className="flex items-center gap-3 text-lg">
           <span className={`w-36 shrink-0 ${r.hi ? "font-bold" : ""}`}>{r.name}</span>
           <span className="h-5 min-w-0 flex-1">
-            <span className="block h-5 rounded-r" style={{ width: `${(r.pct / r.of) * 100}%`, background: r.hi ? "#ffe600" : "#338ced" }} />
+            <span className="fx-grow block h-5 rounded-r" style={{ width: `${(r.pct / r.of) * 100}%`, background: r.hi ? "#56ff50" : "#338ced" }} />
           </span>
           <span className="w-14 shrink-0 text-right font-bold tabular-nums">{Math.round(r.pct)}%</span>
         </li>
@@ -129,7 +129,7 @@ export default function VideoDashboard({ onClose }: { onClose: () => void }) {
 
   return (
     <div role="dialog" aria-modal="true" aria-labelledby="dash-title"
-      className="fixed inset-0 z-50 overflow-y-auto bg-ink px-4 py-6 sm:px-10 sm:py-8">
+      className="fx-fade fixed inset-0 z-50 overflow-y-auto bg-ink px-4 py-6 sm:px-10 sm:py-8">
       <div className="mx-auto flex max-w-[min(100%,120rem)] flex-col gap-5">
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div>
@@ -226,15 +226,15 @@ export default function VideoDashboard({ onClose }: { onClose: () => void }) {
               {[0, 3, 6, 9, 12].map((i) => (
                 <text key={i} x={X(i)} y={B + 28} textAnchor={i === 12 ? "end" : i === 0 ? "start" : "middle"} fontSize="17" fill="#a3a3a3">{sec(i)}</text>
               ))}
-              <path d={`${line} L${R},${B} L${L},${B} Z`} fill="#338ced" fillOpacity="0.14" />
-              <path d={line} fill="none" stroke="#338ced" strokeWidth="2.5" strokeLinejoin="round" strokeLinecap="round" />
+              <path d={`${line} L${R},${B} L${L},${B} Z`} fill="#338ced" fillOpacity="0.14" className="fx-area" key={`a-${videoId}-${regionId}`} />
+              <path key={`l-${videoId}-${regionId}`} className="fx-trace" pathLength={1} d={line} fill="none" stroke="#338ced" strokeWidth="2.5" strokeLinejoin="round" strokeLinecap="round" />
               {hover !== null && (
                 <>
                   <line x1={X(hover)} x2={X(hover)} y1={T} y2={B} stroke="#a3a3a3" strokeWidth="1" />
                   <circle cx={X(hover)} cy={Y(d.ret[hover])} r="5" fill="#338ced" stroke="#161616" strokeWidth="2" />
                 </>
               )}
-              <circle cx={X(d.peak)} cy={Y(d.ret[d.peak])} r="7" fill="#ffe600" stroke="#161616" strokeWidth="2" />
+              <circle cx={X(d.peak)} cy={Y(d.ret[d.peak])} r="7" fill="#56ff50" stroke="#161616" strokeWidth="2" />
               <text x={X(d.peak)} y={Y(d.ret[d.peak]) - 14} textAnchor="middle" fontSize="17" fontWeight="700" fill="#fff">
                 {sec(d.peak)} · {Math.round(d.ret[d.peak])}%
               </text>
@@ -274,7 +274,7 @@ export default function VideoDashboard({ onClose }: { onClose: () => void }) {
             <h3 className={cardTitle}>Unde a fost văzut</h3>
             <p className="mt-1 text-xl">Cei mai mulți spectatori: <strong>{d.top.r.name} · {d.top.share}%</strong></p>
             <p className="text-lg text-mute">Parte din vizualizări pe regiune · exemplu</p>
-            <Bars rows={d.per.map((p) => ({
+            <Bars key={`r-${videoId}-${regionId}`} rows={d.per.map((p) => ({
               name: p.r.name, pct: p.share, of: d.top.share,
               hi: regionId === "all" ? p === d.top : p.r.id === regionId,
               tip: `${p.r.name}: ${fmt(p.views)} vizualizări, ${fmt(p.likes)} aprecieri`,
@@ -284,7 +284,7 @@ export default function VideoDashboard({ onClose }: { onClose: () => void }) {
             <h3 className={cardTitle}>Vârsta spectatorilor</h3>
             <p className="mt-1 text-xl">Grupa cea mai mare: <strong>{AGES[topAge]} · {Math.round(maxAge)}%</strong></p>
             <p className="text-lg text-mute">Parte din spectatori pe grupe de vârstă · {d.scope} · exemplu</p>
-            <Bars rows={d.age.map((a, k) => ({
+            <Bars key={`g-${videoId}-${regionId}`} rows={d.age.map((a, k) => ({
               name: AGES[k], pct: a, of: maxAge, hi: k === topAge,
               tip: `${AGES[k]}: aproximativ ${fmt((d.views * a) / 100)} spectatori`,
             }))} />
