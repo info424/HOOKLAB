@@ -15,7 +15,7 @@ DATA.mkdir(exist_ok=True)
 CACHE = ROOT / "cache" / "demo"
 BASE = os.getenv("PUBLIC_BASE_URL", "http://localhost:8000").rstrip("/")
 
-INTERNAL_KEYS = ("beats", "notes", "facts", "model_params")  # v2: re-score inputs, rescore snapshot
+INTERNAL_KEYS = ("beats", "notes", "facts", "model_params", "audio_feats")  # v2: re-score inputs, rescore snapshot
 
 # v2: one lock for every writer of a track's results.json / track.json (caption edit, rescore, segments,
 # demo reset), so concurrent requests never interleave and lose each other's writes.
@@ -56,3 +56,12 @@ def install_demo():
     """Copy the committed cache/demo into data/demo at startup."""
     if CACHE.exists() and any(CACHE.iterdir()):
         shutil.copytree(CACHE, DATA / "demo", dirs_exist_ok=True)
+
+
+PERSONA_CACHE = ROOT / "cache" / "wrapped_personas"
+
+
+def install_wrapped_personas():
+    """Wrapped: copy the pre-rendered persona videos into data/wrapped_personas (served under /media)."""
+    if PERSONA_CACHE.exists() and any(PERSONA_CACHE.iterdir()):
+        shutil.copytree(PERSONA_CACHE, DATA / "wrapped_personas", dirs_exist_ok=True)

@@ -91,3 +91,38 @@ Any change must keep `score == sum(score_breakdown)` and the max values from `CO
      the adapted scores.
    - Landscape proxies are now up to 1080–1280 px high; a long landscape upload on Railway may hit the 150 s
      analysis timeout. Prefer clips under a minute on stage.
+
+## Beach Please Wrapped (Daniel · David · Andrei)
+
+**Status:** live on main (447e99b), deployed with `WRAPPED_LLM=0` on Railway (2026-12-12).
+
+1. **Names used with permission.** The team has the OK to use the "Beach, Please!" name and "5GANG" in Wrapped
+   (user confirmation, 2026-12-12). The lineup times, stages and the other acts are test data ("date de test").
+2. **Placeholder content.** `api/assets/wrapped/lineup.json`, `personas.json` and the 3 clips in
+   `api/assets/wrapped/clips/` (wide shots of the approved concert footage, no recognizable faces) are
+   placeholders for Andrei to replace. After replacing, run `api/scripts/make_wrapped_cache.py` and commit.
+3. **Settings for the stage (Railway variables).**
+   - `WRAPPED_LLM=0` makes every fan Wrapped use the fixed texts, so audience traffic never touches the Gemini
+     quota the pitch needs for captions. Default: on, capped at `WRAPPED_LLM_PER_MIN=6` calls per minute.
+   - `WRAPPED_MAX_RENDERS` (default 2): renders at once; above it, fans get the pre-rendered persona video.
+   - `WRAPPED_KEEP` (default 150): only the newest fan Wrapped are kept on disk (~3 MB each).
+4. **Stage shortcut.** Nickname `andrei` returns the cached demo Wrapped instantly.
+5. **Speed on Railway.** A full Wrapped render takes about 20 s on Railway (about 1–3 s on the laptop). With
+   `WRAPPED_MAX_RENDERS=2`, an audience burst mostly gets the instant persona videos, and each full render
+   competes with HOOKLAB's own encodes. On stage, use the `andrei` shortcut for click 7.
+6. **Known limits.** Wrapped ids are 6 hex characters, so another fan's Wrapped (nickname, stats, video) can be
+   found by guessing; emails and phone numbers are refused, so the exposure is low. There is no bad-word filter
+   on nicknames, and the nickname is burned on a video that carries the festival name.
+
+## Railway memory and timing (Daniel)
+
+**Status:** open (written 2026-12-12). The container has 953 MB of memory; `GET /api/ai` shows `mem_mb`.
+
+1. **Song analysis is the biggest user.** One song upload alone peaks at about 837 MB on Railway, so two song
+   uploads at the same moment could restart the container (browser: "Nu pot contacta serverul", Railway: 502).
+   On stage, upload one song at a time, or use the demo track.
+2. **Video uploads are fixed.** A landscape 1080p upload used to restart the API (one ffmpeg pass with three
+   outputs on Railway's ffmpeg 7.1). Since f3b62e7 / 1575759 it is three linear passes with a center-crop proxy
+   and capped threads (`VIDEO_FF_THREADS`, default 2); the 40 s concert file uploads in about 17 s, peak 779 MB.
+3. **Slow on Railway.** 9 clips from an uploaded video take about 52 s; a full Wrapped render about 20 s.
+

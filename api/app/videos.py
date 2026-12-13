@@ -23,7 +23,9 @@ cost time.
 """
 import json
 import math
+import os
 import subprocess
+import time
 import uuid
 from pathlib import Path
 
@@ -39,6 +41,7 @@ FILMSTRIP_H = 90
 LAND_MIN_H = 1080            # landscape proxy height floor (when the source has it): crop >= ~608 px wide
 PROBE_TIMEOUT = 20
 FFMPEG_TIMEOUT = 150
+FF_THREADS = str(max(1, int(os.getenv("VIDEO_FF_THREADS", "2"))))   # see analyze_video
 MAX = {"motion": 35, "change": 25, "quality": 20, "opening": 20}
 
 # Calibration (on the team's b-roll): mean absolute frame difference on a 0-1 scale at 4 fps.
@@ -109,8 +112,9 @@ def analyze_video(path, out_dir, proxy_short=720, crf=28):
     demo uses a smaller one). Landscape/square sources (iw >= ih) are center-cropped to 9:16 when rendered,
     so their proxy is sized by HEIGHT: height = min(source height, max(LAND_MIN_H, proxy_short * 16/9)),
     width proportional. proxy_short is then the wanted crop width (720 -> 1280 px high), never less than
-    ~608 px (LAND_MIN_H = 1080) when the source allows. A 1920x1080 source gets a 1920x1080 proxy (crop
-    607x1080, upscaled 1.19x to 720x1280) instead of 1280x720 (crop 405x720, upscaled 1.78x).
+    ~608 px (LAND_MIN_H = 1080) when the source allows. The proxy keeps ONLY that center 9:16 crop: a
+    1920x1080 source gets a 608x1080 proxy (upscaled 1.19x to 720x1280 in the clips), not the full
+    1920x1080 frame, which nothing downstream shows and which cost 3x the memory and encode time.
     Files get a random token in their name so a re-upload never hits a stale browser cache.
     Outputs are written under temporary names and only renamed on success.
     """
@@ -122,22 +126,42 @@ def analyze_video(path, out_dir, proxy_short=720, crf=28):
     short = int(proxy_short) // 2 * 2
     land_h = max(LAND_MIN_H, int(round(short * 16 / 9))) // 2 * 2
     # expressions (not ffprobe's width/height) so rotated phone footage is judged after autorotation
-    graph = (f"[0:v]split=3[a][b][c];"
-             # analysis on what the clip shows: the center 9:16 crop for landscape, the full frame otherwise
-             f"[a]fps={RATE},crop='if(gte(iw,ih),min(iw,ih*9/16),iw)':ih,scale={FW}:{FH},format=gray[g];"
-             f"[b]fps=30,scale='if(gte(iw,ih),-2,{short})':'if(gte(iw,ih),trunc(min(ih,{land_h})/2)*2,-2)',"
-             f"setsar=1,format=yuv420p[p];"
-             f"[c]fps={FILMSTRIP_FRAMES}/{dur:.3f},scale=-2:{FILMSTRIP_H},tile={FILMSTRIP_FRAMES}x1[f]")
-    cmd = ["ffmpeg", "-y", "-nostdin", "-loglevel", "error", "-i", str(path), "-filter_complex", graph,
-           "-map", "[p]", "-an", "-c:v", "libx264", "-preset", "veryfast", "-crf", str(crf), "-g", "30",
-           "-movflags", "+faststart", "-f", "mp4", str(tmp_proxy),
-           "-map", "[f]", "-frames:v", "1", "-q:v", "4", "-f", "image2", str(tmp_strip),
-           "-map", "[g]", "-f", "rawvideo", "-pix_fmt", "gray", "pipe:1"]
+    # Three simple passes instead of one graph with split=3 and three outputs. On Railway's ffmpeg (7.1) the
+    # single pass held full-size decoded frames in its queues: a 12 s 1080p upload took the container from
+    # 510 MB to its 953 MB limit in two seconds and the whole API was killed. In a linear chain every frame
+    # is scaled down right after decoding, so nothing large is ever queued.
+    # -threads: ffmpeg sizes its thread pools (and their frame buffers) from the host's core count, and the
+    # container sees every core of a large host; a few threads keep the memory small and predictable.
+    base = ["ffmpeg", "-y", "-nostdin", "-loglevel", "error", "-threads", FF_THREADS]
+    deadline = time.monotonic() + FFMPEG_TIMEOUT
+
+    def run(*args):
+        left = deadline - time.monotonic()
+        if left <= 0:
+            raise subprocess.TimeoutExpired(args[0], FFMPEG_TIMEOUT)
+        return subprocess.run([*base, *args], capture_output=True, timeout=left)
+
     try:
         try:
-            r = subprocess.run(cmd, capture_output=True, timeout=FFMPEG_TIMEOUT)
+            # 1) proxy = only what a clip can show: landscape is scaled by height, then cut to its center
+            #    9:16. Expressions (not ffprobe's width/height), so rotated phone footage is judged after
+            #    autorotation.
+            p1 = run("-i", str(path), "-vf",
+                     f"fps=30,scale='if(gte(iw,ih),-2,{short})':'if(gte(iw,ih),trunc(min(ih,{land_h})/2)*2,-2)',"
+                     f"crop='if(gte(iw,ih),trunc(ih*9/32)*2,iw)':ih,setsar=1,format=yuv420p",
+                     "-an", "-c:v", "libx264", "-threads", FF_THREADS, "-preset", "veryfast", "-crf", str(crf),
+                     "-g", "30", "-movflags", "+faststart", "-f", "mp4", str(tmp_proxy))
+            # 2) filmstrip of the full frame (the timeline shows what was uploaded)
+            p2 = run("-i", str(path), "-vf",
+                     f"fps={FILMSTRIP_FRAMES}/{dur:.3f},scale=-2:{FILMSTRIP_H},tile={FILMSTRIP_FRAMES}x1",
+                     "-frames:v", "1", "-q:v", "4", "-f", "image2", str(tmp_strip))
+            # 3) analysis frames from the proxy, i.e. from exactly what the clips will show
+            r = run("-i", str(tmp_proxy), "-vf", f"fps={RATE},scale={FW}:{FH},format=gray",
+                    "-f", "rawvideo", "-pix_fmt", "gray", "pipe:1")
         except subprocess.TimeoutExpired:
             raise BadVideo("Analiza video-ului a durat prea mult. Încearcă un clip mai scurt.")
+        if p1.returncode != 0 or p2.returncode != 0:
+            raise BadVideo("Nu pot decoda video-ul. Încearcă un fișier mp4 sau mov.")
         n = len(r.stdout) // (FW * FH)
         if r.returncode != 0 or n < 2 or not tmp_proxy.exists() or not tmp_strip.exists():
             raise BadVideo("Nu pot decoda video-ul. Încearcă un fișier mp4 sau mov.")

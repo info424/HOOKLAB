@@ -137,3 +137,13 @@ html.fit {
 html.fit main {
   max-width: none;
 }
+
+/* Beach Please Wrapped: story progress bar fills over one slide (3 s); static when motion is reduced. */
+@keyframes story-fill {
+  from { width: 0; }
+  to   { width: 100%; }
+}
+.story-fill { width: 100%; animation: story-fill 3s linear both; }
+@media (prefers-reduced-motion: reduce) {
+  .story-fill { animation: none; }
+}

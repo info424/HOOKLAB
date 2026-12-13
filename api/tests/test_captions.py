@@ -164,7 +164,8 @@ def test_sanitizes_model_output(monkeypatch, with_key):
     items = good_items()
     items[0].update(caption="  „Refrenul ăsta\nîți #rămâne 🔥 în cap”  ",
                     hashtags=["#muzică românească", "#fyp", "FYP", "", "#a", "#b", "#c", "#d"])
-    items[1]["caption"] = "unu doi trei patru cinci șase șapte opt nouă zece,"
+    items[1]["caption"] = "unu doi trei patru cinci șase șapte opt nouă zece unsprezece doisprezece,"
+    items[2]["caption"] = "POV unu doi trei patru cinci șase șapte opt nouă,"   # 10 words: kept whole
     items.append({"hook_id": "h9", "style": "pov", "caption": "extra", "post_text": "x", "hashtags": ["x"]})
     use(monkeypatch, resp({"items": items}))
     out = {(i["hook_id"], i["style"]): i for i in captions.make(TRACK, IDS)}
@@ -172,6 +173,7 @@ def test_sanitizes_model_output(monkeypatch, with_key):
     assert a["caption"] == "Refrenul ăsta îți rămâne în cap"
     assert a["hashtags"] == ["muzicăromânească", "fyp", "a", "b", "c"]
     assert out[("h1", "punch")]["caption"] == "unu doi trei patru cinci șase șapte opt"
+    assert out[("h1", "pov")]["caption"] == "POV: unu doi trei patru cinci șase șapte opt nouă"
     assert len(out) == 9
 
 

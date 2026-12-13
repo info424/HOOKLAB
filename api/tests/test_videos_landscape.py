@@ -49,8 +49,9 @@ def test_landscape_analysis(landscape):
     assert abs(f["duration_sec"] - 18) < 0.3
     assert len(f["activity"]) == 400 and len(f["motion"]) == 18
     v = vstream(out / f["proxy"])
-    # tall enough for a sharp vertical crop: the source's full 1080 px height, width proportional
-    assert (v["width"], v["height"]) == (1920, 1080)
+    # the source's full 1080 px height, but only the center 9:16 crop is kept (a full 1080p proxy
+    # used 3x the memory and got the API killed on Railway)
+    assert (v["width"], v["height"]) == (606, 1080)
     strip = vstream(out / f["filmstrip"])           # the filmstrip stays the full 16:9 frame
     assert strip["height"] == videos.FILMSTRIP_H
     assert abs(strip["width"] / videos.FILMSTRIP_FRAMES / strip["height"] - 16 / 9) < 0.05
@@ -62,10 +63,11 @@ def test_landscape_analysis(landscape):
 
 
 def test_landscape_small_source_not_upscaled(tmp_path):
-    """A 1280x720 source keeps its size (the source cannot give more); portrait is unchanged (720 wide)."""
+    """A 1280x720 source keeps its height (the source cannot give more), cut to the center 9:16;
+    portrait is unchanged (720 wide)."""
     src = make_video(tmp_path / "small.mp4", size="1280x720", parts=(("testsrc2", 6),))
     f = videos.analyze_video(src, tmp_path)
-    assert (vstream(tmp_path / f["proxy"])["width"], vstream(tmp_path / f["proxy"])["height"]) == (1280, 720)
+    assert (vstream(tmp_path / f["proxy"])["width"], vstream(tmp_path / f["proxy"])["height"]) == (404, 720)
     src = make_video(tmp_path / "tall.mp4", size="1080x1920", parts=(("testsrc2", 6),))
     out = tmp_path / "p"
     out.mkdir()
@@ -151,3 +153,26 @@ def test_short_video_keeps_some_spacing(duration):
     starts = sorted(s["start_sec"] for s in segs)
     win = videos._window(duration)
     assert all(b - a >= win / 4 - 1e-6 for a, b in zip(starts, starts[1:]))
+
+
+def test_ffmpeg_threads_are_capped(tmp_path, monkeypatch):
+    """The analysis is three simple passes (no split graph that queues full-size frames), and none of them
+    sizes ffmpeg's thread pools from the host's core count (memory on Railway)."""
+    src = make_video(tmp_path / "wide.mp4", size="1280x720", parts=(("testsrc2", 6),))
+    seen = []
+    real = videos.subprocess.run
+
+    def spy(cmd, *a, **k):
+        seen.append(list(cmd))
+        return real(cmd, *a, **k)
+
+    monkeypatch.setattr(videos.subprocess, "run", spy)
+    videos.analyze_video(src, tmp_path)
+    passes = [c for c in seen if c[0] == "ffmpeg"]
+    assert len(passes) == 3
+    for cmd in passes:
+        assert "-filter_complex" not in cmd and "split" not in " ".join(cmd)
+        assert cmd[cmd.index("-threads") + 1] == videos.FF_THREADS == "2"
+        assert cmd.index("-threads") < cmd.index("-i")            # decoder threads are capped
+    assert passes[0].count("-threads") == 2                        # and so is the x264 encoder
+    assert passes[2][passes[2].index("-i") + 1].endswith(".mp4") and "pipe:1" in passes[2]   # analysis reads the proxy

@@ -1,0 +1,7 @@
+{
+  "_note": "Date de test (placeholder): Andrei le înlocuiește. Regula de alegere e în app/wrapped.py (persona).",
+  "Night Owl":  {"line": "Când s-a stins scena, tu abia te încălzeai.", "video": "night_owl.mp4"},
+  "Marathoner": {"line": "Zece ore de live și încă cereai bis.",       "video": "marathoner.mp4"},
+  "Explorer":   {"line": "Fiecare scenă a avut parte de tine.",        "video": "explorer.mp4"},
+  "Frontliner": {"line": "Primul rând era practic al tău.",            "video": "frontliner.mp4"}
+}

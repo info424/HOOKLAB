@@ -21,7 +21,7 @@ from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
-from . import captions, hooks, jobs, model, rubric, scoring, store, variants, videos
+from . import captions, hooks, jobs, model, rubric, scoring, store, variants, videos, wrapped
 
 app = FastAPI(title="HOOKLAB")
 store.install_demo()  # cache/demo -> data/demo on startup
@@ -593,3 +593,140 @@ def _rescore_locked(tid, t):
     store.save(tid, "results.json", r)  # data/<tid> only; cache/demo is never written
     return store.with_urls(r)
 # --- end block C ---
+
+
+# --- v2 block T: hidden AI test (key A in the web app) ---
+# Lets the team check the Gemini connection without touching a track: one live scoring call, never cached,
+# shown next to the rules score for the same text. Public like every route, so live calls are spaced out.
+AI_TEST_MIN_GAP = 5.0   # seconds between live LLM calls (the free tier is small)
+AI_TEST_CAPTION = "Când intră refrenul la 3 dimineața"
+_AI_TEST = {"at": None, "last": None}
+_AI_TEST_LOCK = threading.Lock()
+
+
+def _ai_model(p):
+    if p == "gemini":
+        return os.environ.get("GEMINI_MODEL") or captions.GEMINI_DEFAULT_MODEL
+    return captions.MODEL if p == "claude" else None
+
+
+def _ai_side(fracs, reason, source):
+    ca, total = captions.analysis(fracs, reason, source, edited=False)
+    return {"points": total, "criteria": ca["criteria"], "reason": ca["reason"]}
+
+
+def _mem_mb():
+    """Memory of this container in MB, for the hidden diagnostics panel: the API process now, and the
+    container's use / peak / limit from cgroup (Linux only; None where a value can't be read). A 1080p video
+    upload got the whole API killed on a small Railway container, and nothing else showed how close it runs."""
+    def read(*paths):
+        for path in paths:
+            try:
+                raw = Path(path).read_text().strip()
+                return None if raw == "max" else int(raw) // (1024 * 1024)
+            except (OSError, ValueError):
+                continue
+        return None
+    try:
+        rss = int(Path("/proc/self/statm").read_text().split()[1]) * os.sysconf("SC_PAGE_SIZE") // (1024 * 1024)
+    except (OSError, ValueError, IndexError):
+        rss = None
+    limit = read("/sys/fs/cgroup/memory.max", "/sys/fs/cgroup/memory/memory.limit_in_bytes")
+    if limit is not None and limit > 1024 * 1024:   # "no limit" shows up as a huge number on cgroup v1
+        limit = None
+    return {"process": rss,
+            "used": read("/sys/fs/cgroup/memory.current", "/sys/fs/cgroup/memory/memory.usage_in_bytes"),
+            "peak": read("/sys/fs/cgroup/memory.peak", "/sys/fs/cgroup/memory/memory.max_usage_in_bytes"),
+            "limit": limit}
+
+
+@app.get("/api/ai")
+def ai_status():
+    p = captions.provider()
+    return {"provider": p, "model": _ai_model(p),
+            "scoring": "ai" if p == "gemini" else "rules",   # only Gemini scores captions; the rest use rules
+            "last": _AI_TEST["last"], "mem_mb": _mem_mb()}
+
+
+def _ai_test(caption):
+    p = captions.provider()
+    hook = {"label": "Refren"}
+    out = {"ok": False, "provider": p, "model": _ai_model(p), "caption": caption, "latency_ms": None,
+           "ai": None, "rules": _ai_side(*captions._rules(caption, hook)), "message": ""}
+    if p != "gemini":
+        out["message"] = "Serverul nu are o cheie Gemini: scorul textului vine din reguli."
+        return out
+    with _AI_TEST_LOCK:
+        now = time.monotonic()
+        if _AI_TEST["at"] is not None and now - _AI_TEST["at"] < AI_TEST_MIN_GAP:
+            return err(409, "NOT_READY", "Așteaptă câteva secunde între două teste.")
+        _AI_TEST["at"] = now
+    captions.LAST_GEMINI["status"] = None
+    t0 = time.monotonic()
+    try:
+        got = captions._gemini_scores([(caption, hook)], timeout=EDIT_SCORE_TIMEOUT)
+        why = captions.LAST_GEMINI["status"] or "răspuns gol"
+    except Exception as e:   # timeout, DNS, bad JSON: the test reports it, it never raises
+        got, why = {}, type(e).__name__
+    out["latency_ms"] = int(round((time.monotonic() - t0) * 1000))
+    if 0 in got:
+        fracs, reason = got[0]
+        out.update(ok=True, ai=_ai_side(fracs, reason, "ai"), message="Gemini a răspuns.")
+    else:
+        if why == "ok":
+            why = "răspuns fără scor valid"
+        out["message"] = f"Gemini nu a dat un scor ({why}). Aplicația folosește regulile în acest caz."
+    _AI_TEST["last"] = {"ok": out["ok"], "latency_ms": out["latency_ms"], "message": out["message"]}
+    return out
+
+
+@app.post("/api/ai/test")
+async def ai_test(request: Request):
+    bad = err(400, "PIPELINE_FAILED", "Textul trebuie să aibă între 1 și 120 de caractere.")
+    try:
+        body = json.loads(await request.body() or b"{}")
+    except (ValueError, RecursionError):
+        return bad
+    raw = body.get("caption", AI_TEST_CAPTION) if isinstance(body, dict) else None
+    if not isinstance(raw, str):
+        return bad
+    caption = captions.clean_user_caption(raw)
+    if not caption or len(caption) > captions.MAX_USER_CAPTION:
+        return bad
+    return await run_in_threadpool(_ai_test, caption)
+# --- end block T ---
+
+
+# --- Wrapped block ---
+# Beach Please Wrapped (CONTRACT.md "Beach Please Wrapped"). Request bodies and nicknames are never logged.
+store.install_wrapped_personas()  # cache/wrapped_personas -> data/wrapped_personas (load-protection videos)
+
+
+@app.get("/api/wrapped/lineup")
+def wrapped_lineup():
+    return wrapped.lineup()
+
+
+@app.post("/api/wrapped", status_code=202)
+async def create_wrapped(request: Request):
+    try:
+        body = json.loads(await request.body() or b"null")
+    except (ValueError, UnicodeDecodeError, RecursionError):
+        body = None
+    req, msg = await run_in_threadpool(wrapped.validate, body)
+    if msg:
+        return err(400, "BAD_INPUT", msg)
+    return await run_in_threadpool(jobs.start_wrapped, req)
+
+
+@app.get("/api/wrapped/{wid}")
+def get_wrapped(wid: str):
+    if not wrapped.WRAPPED_ID.match(wid):
+        return err(404, "NOT_FOUND", "Wrapped inexistent.")
+    doc = store.load(wid, "wrapped.json")
+    if doc:
+        return store.with_urls(doc)
+    if jobs.wrapped_running(wid):
+        return err(409, "NOT_READY", "Wrapped-ul nu este gata încă.")
+    return err(404, "NOT_FOUND", "Wrapped inexistent.")
+# --- end Wrapped block ---

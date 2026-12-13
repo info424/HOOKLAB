@@ -13,6 +13,7 @@ import { calm } from "@/lib/motion";
 import DataUploadCard from "@/components/DataUploadCard";
 import FeedbackLoop from "@/components/FeedbackLoop"; // v2 F
 import VideoDashboard from "@/components/VideoDashboard"; // v2 G
+import AiTestPanel from "@/components/AiTestPanel"; // v2 T
 
 type Stage = "upload" | "hooks" | "variants";
 
@@ -32,6 +33,7 @@ export default function Home() {
   const wave = useRef<HookWaveformHandle>(null);
   const [loopOpen, setLoopOpen] = useState(false); // v2 F
   const [dashOpen, setDashOpen] = useState(false); // v2 G
+  const [aiOpen, setAiOpen] = useState(false); // v2 T
 
   const stopPoll = () => { pollId.current++; if (timer.current) clearTimeout(timer.current); timer.current = null; };
 
@@ -194,6 +196,17 @@ export default function Home() {
   }, []);
   // end v2 G
 
+  // v2 T: A opens the hidden AI test panel (no button in the header; AiTestPanel closes itself on Escape or A).
+  useEffect(() => {
+    const h = (e: KeyboardEvent) => {
+      if (e.metaKey || e.ctrlKey || e.altKey || (e.target as HTMLElement).closest("input, textarea")) return;
+      if (e.key === "a" || e.key === "A") setAiOpen(true);
+    };
+    window.addEventListener("keydown", h);
+    return () => window.removeEventListener("keydown", h);
+  }, []);
+  // end v2 T
+
   // v2 H: "Ecran complet" fits the whole app to the screen (html.fit in globals.css; layout.tsx applies the
   // saved choice before first paint) and enters browser full screen. F toggles it. Leaving full screen with
   // Esc keeps the fitted layout.
@@ -296,6 +309,7 @@ export default function Home() {
       )}
       {loopOpen && <FeedbackLoop onClose={() => setLoopOpen(false)} /> /* v2 F */}
       {dashOpen && <VideoDashboard onClose={() => setDashOpen(false)} /> /* v2 G */}
+      {aiOpen && <AiTestPanel onClose={() => setAiOpen(false)} /> /* v2 T */}
     </main>
   );
 }

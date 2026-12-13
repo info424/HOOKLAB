@@ -79,10 +79,16 @@ def analyze(wav_path, track_id, title, notes="", win=12.0, step=1.0, pins=None):
             t0 = b if abs(b - t0) <= 1.0 else t0
         t0 = max(0.0, min(t0, dur - win))                    # keep the whole hook inside the track
         label = "Refren" if R[i] > 0.6 else ("Drop" if O[i] > 0.7 else "Vers puternic")
+        # v2: the numbers behind the pick, for the caption scorer's "fit" criterion (internal, see store).
+        f0 = int(t0 * fps)
+        before, opening = rms[max(0, f0 - int(2 * fps)):f0], rms[f0:f0 + int(2 * fps)]
+        rise = float(opening.mean() / (before.mean() + 1e-9)) if len(before) and len(opening) else 1.0
+        feats = {"bpm": round(bpm), "energy": round(float(E[i]), 2), "onsets": round(float(O[i]), 2),
+                 "repetition": round(float(R[i]), 2), "energy_rise": round(min(rise, 9.99), 2)}
         out.append({"hook_id": f"h{rank}", "start_sec": round(t0, 2), "end_sec": round(t0 + win, 2),
                     # raw combined score (not scaled to the best window), so h1 isn't always 100
                     "score": int(np.clip(round(100 * S[i]), 0, 100)), "label": label,
-                    "reason": REASONS[label]})
+                    "reason": REASONS[label], "audio_feats": feats})
 
     bins = np.array_split(np.abs(y), WAVE_POINTS)
     wave = _norm([b.max() if len(b) else 0 for b in bins])
